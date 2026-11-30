@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { MaterialLoan, Material } from '../../types-materiais';
 import { Search, AlertCircle, CheckCircle, Hash, Calendar, User, FileText, TrendingUp } from 'lucide-react';
+import { matchesMultiSearch } from '../../utils/text';
 
 interface Props {
     loans: MaterialLoan[];
@@ -29,12 +30,11 @@ export const MaterialReportTab: React.FC<Props> = ({ loans, materials }) => {
         }
 
         if (searchTerm.trim()) {
-            const term = searchTerm.toLowerCase();
             result = result.filter(l =>
-                l.materialName.toLowerCase().includes(term) ||
-                l.materialCode.toLowerCase().includes(term) ||
-                l.personName.toLowerCase().includes(term) ||
-                l.personMatricula.toLowerCase().includes(term)
+                matchesMultiSearch(
+                    `${l.materialName} ${l.materialCode} ${l.personName} ${l.personMatricula}`,
+                    searchTerm
+                )
             );
         }
 

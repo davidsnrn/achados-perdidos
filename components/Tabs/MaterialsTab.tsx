@@ -3,6 +3,7 @@ import { Material } from '../../types-materiais';
 import { StorageService } from '../../services/storage';
 import { Search, Plus, Edit2, Trash2, Hash, AlertTriangle, Copy, CheckCircle } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { matchesMultiSearch } from '../../utils/text';
 
 interface Props {
     materials: Material[];
@@ -24,21 +25,8 @@ export const MaterialsTab: React.FC<Props> = ({ materials, onUpdate }) => {
     // Form state
     const [formName, setFormName] = useState('');
 
-    const normalizeText = (text: string) => {
-        return text
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase();
-    };
-
     const filteredMaterials = useMemo(() => {
-        const searchTerms = normalizeText(searchTerm).split(/\s+/).filter(t => t.length > 0);
-        if (searchTerms.length === 0) return materials;
-
-        return materials.filter(m => {
-            const itemText = normalizeText(`${m.name} ${m.code}`);
-            return searchTerms.every(term => itemText.includes(term));
-        });
+        return materials.filter(m => matchesMultiSearch(`${m.name} ${m.code}`, searchTerm));
     }, [materials, searchTerm]);
 
     const generateCode = (): string => {

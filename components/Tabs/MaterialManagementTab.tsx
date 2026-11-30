@@ -5,6 +5,7 @@ import { StorageService, extractRawKioskCode } from '../../services/storage';
 import { EmailService } from '../../services/emailService';
 import { Search, Plus, Edit2, Trash2, Hash, AlertTriangle, Copy, CheckCircle, AlertCircle, Calendar, User as UserIcon, FileText, CornerUpRight, TrendingUp, Loader2, Users, GraduationCap, UserCog, Package, Mail, ChevronUp, ChevronDown, Repeat, X, Sparkles, ExternalLink, Bell, History as HistoryIcon } from 'lucide-react';
 import { Modal } from '../ui/Modal';
+import { matchesMultiSearch } from '../../utils/text';
 
 interface Props {
     materials: Material[];
@@ -301,21 +302,11 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
             .slice(0, 10);
     }, [loans, viewingItem]);
 
-    const normalizeText = (text: string) => {
-        return text
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase();
-    };
-
     const filteredInventory = useMemo(() => {
-        const searchTerms = normalizeText(searchTerm).split(/\s+/).filter(t => t.length > 0);
-
         return inventory.filter(item => {
-            if (searchTerms.length > 0) {
-                const itemText = normalizeText(`${item.name} ${item.code} ${item.activeLoan?.personName || ''} ${item.activeLoan?.personMatricula || ''}`);
-                const matchesSearch = searchTerms.every(term => itemText.includes(term));
-                if (!matchesSearch) return false;
+            if (searchTerm.trim()) {
+                const itemText = `${item.name} ${item.code} ${item.activeLoan?.personName || ''} ${item.activeLoan?.personMatricula || ''}`;
+                if (!matchesMultiSearch(itemText, searchTerm)) return false;
             }
 
             if (filterStatus === 'ALL') return true;
@@ -434,18 +425,13 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
     };
 
     const filteredMaterialsForLoan = useMemo(() => {
-        const normalizedSearchTerms = normalizeText(materialSearch).split(/\s+/).filter((t: string) => t.length > 0);
-
         return inventory.filter(item => {
             if (item.status !== 'AVAILABLE') return false;
             // Ocultar se já estiver selecionado
             if (selectedMaterials.some(sm => sm.id === item.id)) return false;
 
-            if (normalizedSearchTerms.length === 0) return true;
-
-            const materialText = normalizeText(`${item.name} ${item.code}`);
-            return normalizedSearchTerms.every((term: string) => materialText.includes(term));
-        }).slice(0, 10);
+            return matchesMultiSearch(`${item.name} ${item.code}`, materialSearch);
+        });
     }, [inventory, materialSearch, selectedMaterials]);
 
 
@@ -1077,7 +1063,7 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
                         <div className="relative w-full sm:w-96">
                             <input
                                 className="w-full pl-10 pr-4 py-2 bg-gray-50 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                                placeholder="Pesquisar material, código..."
+                                placeholder="Pesquisar material, código... (separe por vírgula para vários)"
                                 value={searchTerm}
                                 onChange={e => setSearchTerm(e.target.value)}
                             />
@@ -2115,7 +2101,7 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
                             <input
                                 type="text"
                                 className="w-full border-2 border-amber-100 rounded-xl p-3 pl-10 text-sm outline-none focus:border-amber-500 focus:bg-white transition-all bg-white/80 font-medium"
-                                placeholder="Digite o nome do material ou código..."
+                                placeholder="Digite o nome ou código... (separe por vírgula para vários)"
                                 value={materialSearch}
                                 onChange={e => {
                                     setMaterialSearch(e.target.value);

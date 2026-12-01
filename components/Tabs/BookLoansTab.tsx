@@ -275,6 +275,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [showLoanModal, setShowLoanModal] = useState(false);
     const [showPartialReturnModal, setShowPartialReturnModal] = useState(false);
     const [selectedLoanForReturn, setSelectedLoanForReturn] = useState<BookLoan | null>(null);
+    const [returnAllSelected, setReturnAllSelected] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [search, setSearch] = useState('');
     const [returnSearch, setReturnSearch] = useState('');
@@ -714,6 +715,46 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     }, [bookSearch, books, selectedSeries, selectedBooks, showMPBooks]);
 
     const uniqueSeries = Array.from(new Set(books.map(b => b.series).filter(Boolean))).sort();
+
+    // ── Seleção em massa na devolução ────────────────────────────────────────
+    const matchesReturnSearch = useCallback((book: BookLoan['books'][number]) => {
+        if (!returnSearch) return true;
+        const searchLower = returnSearch.toLowerCase();
+        return (
+            book.title.toLowerCase().includes(searchLower) ||
+            (book.code || '').toLowerCase().includes(searchLower) ||
+            (book.series || '').toLowerCase().includes(searchLower)
+        );
+    }, [returnSearch]);
+
+    const returnableBooks = React.useMemo(
+        () => (selectedLoanForReturn?.books || []).filter(
+            book => book.status !== 'Devolvido' && matchesReturnSearch(book)
+        ),
+        [selectedLoanForReturn, matchesReturnSearch]
+    );
+
+    // Sempre que o modal/filtro mudar, o link volta ao estado inicial.
+    React.useEffect(() => {
+        setReturnAllSelected(false);
+    }, [showPartialReturnModal, selectedLoanForReturn?.id, returnSearch]);
+
+    const handleToggleSelectAllReturns = () => {
+        const ids = returnableBooks.map(b => b.id);
+        if (ids.length === 0) return;
+
+        const allChecked = ids.every(id => {
+            const cb = document.getElementById(`book-${id}`) as HTMLInputElement | null;
+            return !!cb?.checked;
+        });
+
+        ids.forEach(id => {
+            const cb = document.getElementById(`book-${id}`) as HTMLInputElement | null;
+            if (cb) cb.checked = !allChecked;
+        });
+        setReturnAllSelected(!allChecked);
+    };
+    // ─────────────────────────────────────────────────────────────────────────
 
     // Pagination State
     const [currentPage, setCurrentPage] = useState(1);
@@ -1238,17 +1279,25 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             )}
                         </div>
 
+                        {/* Selecionar todos */}
+                        <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-medium text-gray-400">
+                                {returnableBooks.length} livro(s) pendente(s) de devolução
+                            </span>
+                            {returnableBooks.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleToggleSelectAllReturns}
+                                    className="text-xs font-bold text-ifrn-green hover:text-ifrn-darkGreen hover:underline transition-colors"
+                                >
+                                    {returnAllSelected ? 'Desmarcar todos' : 'Selecionar todos'}
+                                </button>
+                            )}
+                        </div>
+
                         <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1 custom-scrollbar">
                             {selectedLoanForReturn.books
-                                .filter(book => {
-                                    if (!returnSearch) return true;
-                                    const searchLower = returnSearch.toLowerCase();
-                                    return (
-                                        book.title.toLowerCase().includes(searchLower) ||
-                                        (book.code || '').toLowerCase().includes(searchLower) ||
-                                        (book.series || '').toLowerCase().includes(searchLower)
-                                    );
-                                })
+                                .filter(matchesReturnSearch)
                                 .map(book => {
                                     const isMP = book.code?.endsWith('MP');
                                     return (
@@ -1259,6 +1308,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                 if (book.status === 'Devolvido') return;
                                                 const checkbox = document.getElementById(`book-${book.id}`) as HTMLInputElement;
                                                 if (checkbox) checkbox.checked = !checkbox.checked;
+                                                setReturnAllSelected(false);
                                             }}
                                         >
                                             <div className="flex items-center gap-3 min-w-0">
@@ -1289,6 +1339,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                         id={`book-${book.id}`}
                                                         className={`w-5 h-5 rounded border-gray-300 ${isMP ? 'accent-orange-500' : 'accent-ifrn-green'} cursor-pointer group-hover:scale-110 transition-transform`}
                                                         onClick={(e) => e.stopPropagation()}
+                                                        onChange={() => setReturnAllSelected(false)}
                                                     />
                                                 </div>
                                             )}

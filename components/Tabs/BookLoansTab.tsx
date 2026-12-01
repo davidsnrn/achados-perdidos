@@ -282,7 +282,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [personTypeFilter, setPersonTypeFilter] = useState<'ALL' | 'STUDENT' | 'SERVER'>('ALL');
 
     // New Loan Form State
-    const [selectedPerson, setSelectedPerson] = useState<Person | null>(null);
+    const [selectedPeople, setSelectedPeople] = useState<Person[]>([]);
     const [selectedBooks, setSelectedBooks] = useState<{ id: string, title: string, code?: string, series?: string, status?: 'Ativo' | 'Devolvido', loanDate?: string }[]>([]);
     const [personSearch, setPersonSearch] = useState('');
     const [bookSearch, setBookSearch] = useState('');
@@ -290,6 +290,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [searchResultsPeople, setSearchResultsPeople] = useState<Person[]>([]);
     const [isSearchingPeople, setIsSearchingPeople] = useState(false);
     const [selectedPersonIndex, setSelectedPersonIndex] = useState<number | null>(null);
+    const [personSearchNotFound, setPersonSearchNotFound] = useState<string[]>([]);
+    const [isMultiSearch, setIsMultiSearch] = useState(false);
 
     const [viewingLoan, setViewingLoan] = useState<BookLoan | null>(null);
     const [editingBookObs, setEditingBookObs] = useState<{ loanId: string, bookId: string, value: string } | null>(null);
@@ -392,13 +394,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
     const handleCreateLoan = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!selectedPerson || selectedBooks.length === 0) {
-            alert('Selecione uma pessoa e pelo menos um livro.');
+        if (selectedPeople.length === 0 || selectedBooks.length === 0) {
+            alert('Selecione pelo menos uma pessoa e pelo menos um livro.');
             return;
         }
-
-        const person = selectedPerson;
-        if (!person) return;
 
         const hasMP = selectedBooks.some(b => b.code?.endsWith('MP'));
         if (hasMP) {
@@ -411,88 +410,101 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         try {
             const now = new Date().toISOString();
 
-            // Verificando se já existe um empréstimo ATIVO para esta pessoa
-            // Verificando se já existe um empréstimo ATIVO para esta pessoa (por ID ou Matrícula)
-            const existingActiveLoan = loans.find(l => 
-                (l.personMatricula === person.matricula) && 
-                l.status === BookLoanStatus.ACTIVE
-            );
+            const booksToAdd = selectedBooks.map(b => ({
+                ...b,
+                status: 'Ativo' as const,
+                loanDate: now,
+                loanedBy: user.name,
+                observation: (document.getElementById(`book-obs-${b.id}`) as HTMLInputElement)?.value || ''
+            }));
 
-            if (existingActiveLoan) {
-                // Verificar se o aluno já possui algum dos livros selecionados (ativos)
-                const alreadyBorrowed = selectedBooks.filter(newBook =>
-                    existingActiveLoan.books.some(eb => eb.id === newBook.id && eb.status === 'Ativo')
+            let totalLent = 0;
+            let affectedPeople = 0;
+
+            // Processa o empréstimo para cada pessoa selecionada
+            for (const person of selectedPeople) {
+                const existingActiveLoan = loans.find(l =>
+                    l.personMatricula === person.matricula &&
+                    l.status === BookLoanStatus.ACTIVE
                 );
 
-                if (alreadyBorrowed.length > 0) {
-                    alert(`O aluno já possui o(s) seguinte(s) livro(s) em aberto:\n${alreadyBorrowed.map(b => `- ${b.title} (Cód: ${b.code || '---'})`).join('\n')}`);
-                    setIsLoading(false);
-                    return;
-                }
+                if (existingActiveLoan) {
+                    const duplicates = booksToAdd.filter(newBook =>
+                        existingActiveLoan.books.some(eb => eb.id === newBook.id && eb.status === 'Ativo')
+                    );
+                    const finalBooksToAdd = booksToAdd.filter(newBook =>
+                        !existingActiveLoan.books.some(eb => eb.id === newBook.id && eb.status === 'Ativo')
+                    );
 
-                // Atualizar empréstimo existente
-                const updatedLoan: BookLoan = {
-                    ...existingActiveLoan,
-                    setor_id: isAdmin ? selectedSetorId : existingActiveLoan.setor_id,
-                    books: [
-                        ...existingActiveLoan.books, 
-                        ...selectedBooks.map(b => ({ 
-                            ...b, 
-                            status: 'Ativo' as const, 
-                            loanDate: now, 
-                            loanedBy: user.name,
-                            observation: (document.getElementById(`book-obs-${b.id}`) as HTMLInputElement)?.value || ''
-                        }))
-                    ],
-                    history: [
-                        ...(existingActiveLoan.history || []),
-                        {
-                            action: `Novos livros adicionados: ${selectedBooks.map(b => `${b.title} (#${b.code || 'S/C'})`).join(', ')}`,
+                    if (finalBooksToAdd.length === 0) continue;
+
+                    if (duplicates.length > 0) {
+                        if (!confirm(`${person.name} já possui:\n${duplicates.map(d => `• ${d.title}`).join('\n')}\n\nIgnorar duplicados e adicionar apenas os novos?`)) {
+                            // Empréstimos já gravados para as pessoas anteriores precisam refletir na tela
+                            onUpdate();
+                            setIsLoading(false);
+                            return;
+                        }
+                    }
+
+                    const updatedLoan: BookLoan = {
+                        ...existingActiveLoan,
+                        setor_id: isAdmin ? selectedSetorId : existingActiveLoan.setor_id,
+                        books: [...existingActiveLoan.books, ...finalBooksToAdd],
+                        history: [
+                            ...(existingActiveLoan.history || []),
+                            {
+                                action: `Novos livros adicionados: ${finalBooksToAdd.map(b => `${b.title} (#${b.code || 'S/C'})`).join(', ')}`,
+                                user: user.name,
+                                timestamp: now
+                            }
+                        ]
+                    };
+
+                    await StorageService.saveBookLoan(updatedLoan);
+                    totalLent += finalBooksToAdd.length;
+                    affectedPeople++;
+                } else {
+                    // Criar novo empréstimo
+                    const newLoan: BookLoan = {
+                        id: Math.random().toString(36).substr(2, 9),
+                        personName: person.name,
+                        personMatricula: person.matricula, // Garantindo o mapeamento da matrícula
+                        books: booksToAdd.map(b => ({ ...b })),
+                        loanedBy: user.name,
+                        loanDate: now,
+                        status: BookLoanStatus.ACTIVE,
+                        observation,
+                        campus_id: user.level === UserLevel.ADMIN ? (selectedCampusId || user.campus_id) : user.campus_id,
+                        setor_id: isAdmin ? selectedSetorId : user.setor_id || null,
+                        history: [{
+                            action: `Empréstimo inicial: ${booksToAdd.map(b => `${b.title} (#${b.code || 'S/C'})`).join(', ')}`,
                             user: user.name,
                             timestamp: now
-                        }
-                    ]
-                };
+                        }]
+                    };
 
-                await StorageService.saveBookLoan(updatedLoan);
-                alert('Empréstimo atualizado com sucesso!');
+                    await StorageService.saveBookLoan(newLoan);
+                    totalLent += booksToAdd.length;
+                    affectedPeople++;
+                }
+            }
+
+            if (totalLent > 0) {
+                alert(`${totalLent} livro(s) emprestado(s) com sucesso para ${affectedPeople} pessoa(s)!`);
             } else {
-                // Criar novo empréstimo
-                const newLoan: BookLoan = {
-                    id: Math.random().toString(36).substr(2, 9),
-                    personName: person.name,
-                    personMatricula: person.matricula, // Garantindo o mapeamento da matrícula
-                    books: selectedBooks.map(b => ({ 
-                        ...b, 
-                        status: 'Ativo' as const, 
-                        loanDate: now, 
-                        loanedBy: user.name,
-                        observation: (document.getElementById(`book-obs-${b.id}`) as HTMLInputElement)?.value || ''
-                    })),
-                    loanedBy: user.name,
-                    loanDate: now,
-                    status: BookLoanStatus.ACTIVE,
-                    observation,
-                    campus_id: user.level === UserLevel.ADMIN ? (selectedCampusId || user.campus_id) : user.campus_id,
-                    setor_id: isAdmin ? selectedSetorId : user.setor_id || null,
-                    history: [{
-                        action: `Empréstimo inicial: ${selectedBooks.map(b => `${b.title} (#${b.code || 'S/C'})`).join(', ')}`,
-                        user: user.name,
-                        timestamp: now
-                    }]
-                };
-
-                await StorageService.saveBookLoan(newLoan);
-                alert('Empréstimo realizado com sucesso!');
+                alert('Nenhum novo livro foi emprestado (todos os selecionados já estavam em aberto).');
             }
 
             onUpdate();
             setShowLoanModal(false);
-            setSelectedPerson(null);
+            setSelectedPeople([]);
             setSelectedBooks([]);
             setPersonSearch('');
             setSearchResultsPeople([]);
             setSelectedPersonIndex(null);
+            setPersonSearchNotFound([]);
+            setIsMultiSearch(false);
             setBookSearch('');
             setObservation('');
             setShowMPBooks(false);
@@ -638,21 +650,48 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         setPersonSearch(val);
         // Clear results on change, matching FoundItemsTab behavior
         setSearchResultsPeople([]);
+        setPersonSearchNotFound([]);
+        setIsMultiSearch(false);
         setSelectedPersonIndex(null);
     };
 
     const performPersonSearch = async () => {
-        const val = personSearch.trim();
-        if (val.length < 2) return;
+        const raw = personSearch.trim();
+        if (raw.length < 2) return;
+
+        const campusFilter = user.level === UserLevel.ADMIN ? undefined : user.campus_id;
+        const parts = raw.split(/[,;]+/).map(p => p.trim()).filter(Boolean);
 
         setIsSearchingPeople(true);
         try {
-            const results = await StorageService.searchPeople(val, 10, user.level === UserLevel.ADMIN ? undefined : user.campus_id);
-            setSearchResultsPeople(results);
-            if (results.length > 0) {
-                setSelectedPersonIndex(0);
+            // Múltiplas matrículas separadas por vírgula/ponto e vírgula
+            if (parts.length > 1) {
+                setIsMultiSearch(true);
+                const found = await StorageService.getPeopleByMatriculas(parts, campusFilter);
+                const foundByMatricula = new Map(found.map(p => [(p.matricula || '').trim().toLowerCase(), p]));
+
+                const results: Person[] = [];
+                const seen = new Set<string>();
+                for (const m of parts) {
+                    const key = m.toLowerCase();
+                    const person = foundByMatricula.get(key);
+                    if (person && !seen.has(key)) {
+                        seen.add(key);
+                        results.push(person);
+                    }
+                }
+
+                setSearchResultsPeople(results);
+                setPersonSearchNotFound(parts.filter(m => !foundByMatricula.has(m.toLowerCase())));
+                setSelectedPersonIndex(results.length > 0 ? 0 : null);
             } else {
-                setSelectedPersonIndex(null);
+                // Busca por nome ou matrícula
+                setIsMultiSearch(false);
+                const results = await StorageService.searchPeople(raw, 10, campusFilter);
+                setSearchResultsPeople(results);
+                const looksLikeMatricula = /^[0-9A-Za-z._-]+$/.test(raw) && /\d{3,}/.test(raw);
+                setPersonSearchNotFound(results.length === 0 && looksLikeMatricula ? [raw] : []);
+                setSelectedPersonIndex(results.length > 0 ? 0 : null);
             }
         } catch (err) {
             console.error("Erro busca pessoas:", err);
@@ -661,10 +700,32 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         }
     };
 
-    const handleSelectPerson = (p: Person) => {
-        setSelectedPerson(p);
+    const handleAddPerson = (p: Person, keepResults = false) => {
+        if (!selectedPeople.find(lp => lp.matricula === p.matricula)) {
+            setSelectedPeople(prev => [...prev, p]);
+        }
+        if (keepResults) {
+            setSearchResultsPeople(prev => prev.filter(r => r.matricula !== p.matricula));
+            setSelectedPersonIndex(null);
+        } else {
+            setPersonSearch('');
+            setSearchResultsPeople([]);
+            setPersonSearchNotFound([]);
+            setIsMultiSearch(false);
+            setSelectedPersonIndex(null);
+        }
+    };
+
+    const handleAddAllFound = () => {
+        setSelectedPeople(prev => {
+            const existing = new Set(prev.map(p => p.matricula));
+            const toAdd = searchResultsPeople.filter(p => !existing.has(p.matricula));
+            return toAdd.length > 0 ? [...prev, ...toAdd] : prev;
+        });
         setPersonSearch('');
         setSearchResultsPeople([]);
+        setPersonSearchNotFound([]);
+        setIsMultiSearch(false);
         setSelectedPersonIndex(null);
     };
 
@@ -685,8 +746,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
             }
         } else if (e.key === 'Enter') {
             e.preventDefault();
-            if (selectedPersonIndex !== null && searchResultsPeople[selectedPersonIndex]) {
-                handleSelectPerson(searchResultsPeople[selectedPersonIndex]);
+            if (/[,;]/.test(personSearch)) {
+                performPersonSearch();
+            } else if (selectedPersonIndex !== null && searchResultsPeople[selectedPersonIndex]) {
+                handleAddPerson(searchResultsPeople[selectedPersonIndex]);
             } else if (personSearch.trim().length >= 2) {
                 performPersonSearch();
             }
@@ -715,6 +778,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     }, [bookSearch, books, selectedSeries, selectedBooks, showMPBooks]);
 
     const uniqueSeries = Array.from(new Set(books.map(b => b.series).filter(Boolean))).sort();
+
+    const visiblePersonResults = searchResultsPeople.filter(
+        p => !selectedPeople.some(sp => sp.matricula === p.matricula)
+    );
 
     // ── Seleção em massa na devolução ────────────────────────────────────────
     const matchesReturnSearch = useCallback((book: BookLoan['books'][number]) => {
@@ -959,13 +1026,15 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 isOpen={showLoanModal}
                 onClose={() => {
                     setShowLoanModal(false);
-                    setSelectedPerson(null);
+                    setSelectedPeople([]);
                     setSelectedBooks([]);
                     setShowMPBooks(false);
                     setIsBookListExpanded(false);
                     setPersonSearch('');
                     setSearchResultsPeople([]);
                     setSelectedPersonIndex(null);
+                    setPersonSearchNotFound([]);
+                    setIsMultiSearch(false);
                     setBookSearch('');
                     setObservation('');
                     setPersonTypeFilter('ALL');
@@ -976,61 +1045,86 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                     {/* Person Selection */}
                     <div>
                         <div className="flex justify-between items-center mb-2">
-                            <label className="block text-xs font-semibold text-gray-500 uppercase">1. Selecionar Aluno/Pessoa</label>
+                            <label className="block text-xs font-semibold text-gray-500 uppercase">1. Selecionar Aluno(s)/Pessoa(s) ({selectedPeople.length})</label>
                             {isSearchingPeople && (
                                 <div className="flex items-center gap-1.5 text-[10px] text-ifrn-green font-bold animate-pulse">
                                     <Loader2 size={12} className="animate-spin" /> Buscando...
                                 </div>
                             )}
                         </div>
-                        {selectedPerson ? (
-                            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-center gap-4">
-                                <div className="flex-1">
-                                    <p className="font-bold text-blue-900">{selectedPerson.name}</p>
-                                    <p className="text-[10px] text-blue-700 font-bold uppercase">{selectedPerson.matricula || 'Não informada'} • {selectedPerson.type}</p>
-                                </div>
-                                <button type="button" onClick={() => setSelectedPerson(null)} className="text-xs text-red-500 font-bold underline">Alterar</button>
+
+                        {/* Pessoas já selecionadas */}
+                        {selectedPeople.length > 0 && (
+                            <div className="space-y-1.5 mb-3">
+                                {selectedPeople.map(p => (
+                                    <div key={p.matricula || p.name} className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="font-bold text-blue-900 text-sm truncate">{p.name}</p>
+                                            <p className="text-[10px] text-blue-700 font-bold uppercase">{p.matricula || 'Não informada'} • {p.type}</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedPeople(prev => prev.filter(x => x.matricula !== p.matricula))}
+                                            className="p-1 text-blue-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all shrink-0"
+                                            title="Remover pessoa"
+                                        >
+                                            <X size={14} />
+                                        </button>
+                                    </div>
+                                ))}
                             </div>
-                        ) : (
-                            <>
-                                <div className="relative group/search">
-                                    <Search className="absolute left-3 top-2.5 text-gray-400 group-focus-within/search:text-ifrn-green" size={16} />
-                                    <input
-                                        type="text"
-                                        placeholder="Buscar por nome ou matrícula..."
-                                        className="w-full pl-10 pr-12 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-ifrn-green outline-none"
-                                        value={personSearch}
-                                        onFocus={() => setIsBookListExpanded(false)}
-                                        onChange={e => handlePersonSearchChange(e.target.value)}
-                                        onKeyDown={handlePersonSearchKeyDown}
-                                    />
+                        )}
+
+                        {/* Busca para adicionar mais pessoas */}
+                        <div className="relative group/search">
+                            <Search className="absolute left-3 top-2.5 text-gray-400 group-focus-within/search:text-ifrn-green" size={16} />
+                            <input
+                                type="text"
+                                placeholder={selectedPeople.length === 0 ? 'Nome/matrícula, ou várias matrículas separadas por vírgula...' : 'Adicionar outro aluno...'}
+                                className="w-full pl-10 pr-12 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-ifrn-green outline-none"
+                                value={personSearch}
+                                onFocus={() => setIsBookListExpanded(false)}
+                                onChange={e => handlePersonSearchChange(e.target.value)}
+                                onKeyDown={handlePersonSearchKeyDown}
+                            />
+                            <button
+                                type="button"
+                                onClick={performPersonSearch}
+                                className="absolute right-2 top-1.5 p-1 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-md transition-all active:scale-95"
+                                title="Buscar aluno"
+                            >
+                                <Search size={18} />
+                            </button>
+                        </div>
+                        {(visiblePersonResults.length > 0 || personSearchNotFound.length > 0) && (
+                            <div className="mt-2 space-y-1 bg-gray-50 p-2 rounded-lg border border-gray-100 max-h-60 overflow-y-auto">
+                                {isMultiSearch && visiblePersonResults.length > 0 && (
                                     <button
                                         type="button"
-                                        onClick={performPersonSearch}
-                                        className="absolute right-2 top-1.5 p-1 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-md transition-all active:scale-95"
-                                        title="Buscar aluno"
+                                        onClick={handleAddAllFound}
+                                        className="w-full text-left p-2 rounded bg-ifrn-green/10 text-ifrn-darkGreen font-bold text-xs hover:bg-ifrn-green/20 border-b border-ifrn-green/20"
                                     >
-                                        <Search size={18} />
+                                        Adicionar todos os encontrados ({visiblePersonResults.length})
                                     </button>
-                                </div>
-                                {searchResultsPeople.length > 0 && (
-                                    <div className="mt-2 space-y-1 bg-gray-50 p-2 rounded-lg border border-gray-100">
-                                        {searchResultsPeople.map((p, idx) => (
-                                            <button
-                                                key={p.matricula}
-                                                type="button"
-                                                onClick={() => handleSelectPerson(p)}
-                                                className={`w-full text-left p-2 rounded text-sm transition-colors flex flex-col ${selectedPersonIndex === idx ? 'bg-ifrn-green/10 border-l-4 border-l-ifrn-green' : 'hover:bg-gray-200 text-gray-700'}`}
-                                                onMouseMove={() => setSelectedPersonIndex(idx)}
-                                            >
-                                                <div className={`font-bold ${selectedPersonIndex === idx ? 'text-ifrn-darkGreen' : ''}`}>{p.name}</div>
-                                                <div className="text-[10px] text-gray-400 font-bold uppercase">{p.matricula || 'Não informada'} • {p.type}</div>
-                                            </button>
-                                        ))}
-                                        {searchResultsPeople.length === 0 && !isSearchingPeople && personSearch.length >= 2 && <div className="p-2 text-xs text-center text-gray-400">Nenhum resultado.</div>}
+                                )}
+                                {visiblePersonResults.map((p, idx) => (
+                                    <button
+                                        key={p.matricula || p.name}
+                                        type="button"
+                                        onClick={() => handleAddPerson(p, isMultiSearch)}
+                                        className={`w-full text-left p-2 rounded text-sm transition-colors flex flex-col ${selectedPersonIndex === idx ? 'bg-ifrn-green/10 border-l-4 border-l-ifrn-green' : 'hover:bg-gray-200 text-gray-700'}`}
+                                        onMouseMove={() => setSelectedPersonIndex(idx)}
+                                    >
+                                        <div className={`font-bold ${selectedPersonIndex === idx ? 'text-ifrn-darkGreen' : ''}`}>{p.name}</div>
+                                        <div className="text-[10px] text-gray-400 font-bold uppercase">{p.matricula || 'Não informada'} • {p.type}</div>
+                                    </button>
+                                ))}
+                                {personSearchNotFound.length > 0 && (
+                                    <div className="p-2 text-xs text-red-600 bg-red-50 rounded border border-red-100">
+                                        Matrícula{personSearchNotFound.length > 1 ? 's' : ''} não encontrada{personSearchNotFound.length > 1 ? 's' : ''}: <span className="font-bold">{personSearchNotFound.join(', ')}</span>
                                     </div>
                                 )}
-                            </>
+                            </div>
                         )}
                     </div>
 
@@ -1117,7 +1211,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                     return (
                                         <button
                                             key={b.id}
-                                            onClick={() => { handleAddBook(b); setBookSearch(''); }}
+                                            onClick={() => handleAddBook(b)}
                                             className={`w-full text-left p-2 rounded text-sm hover:bg-gray-200 text-gray-700 transition-colors flex justify-between items-center ${isMP ? 'bg-orange-100/50' : ''}`}
                                         >
                                             <div>
@@ -1217,10 +1311,17 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             type="button"
                             onClick={() => {
                                 setShowLoanModal(false);
-                                setSelectedPerson(null);
+                                setSelectedPeople([]);
                                 setSelectedBooks([]);
                                 setShowMPBooks(false);
                                 setIsBookListExpanded(false);
+                                setPersonSearch('');
+                                setSearchResultsPeople([]);
+                                setSelectedPersonIndex(null);
+                                setPersonSearchNotFound([]);
+                                setIsMultiSearch(false);
+                                setBookSearch('');
+                                setObservation('');
                             }}
                             className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm"
                         >
@@ -1228,10 +1329,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </button>
                         <button
                             onClick={handleCreateLoan}
-                            disabled={isLoading || !selectedPerson || selectedBooks.length === 0}
+                            disabled={isLoading || selectedPeople.length === 0 || selectedBooks.length === 0}
                             className="px-6 py-2 bg-ifrn-green text-white rounded-lg hover:bg-ifrn-darkGreen font-bold flex items-center gap-2 disabled:opacity-50"
                         >
-                            {isLoading ? <Loader2 className="animate-spin" size={18} /> : 'Finalizar Empréstimo'}
+                            {isLoading ? <Loader2 className="animate-spin" size={18} /> : `Finalizar Empréstimo${selectedPeople.length > 1 ? ` (${selectedPeople.length} pessoas)` : ''}`}
                         </button>
                     </div>
                 </div>

@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import { Book, BookLoan, BookLoanStatus, Person, PersonType, User, Campus, UserLevel, Setor } from '../../types';
 import { StorageService } from '../../services/storage';
-import { Search, History, CheckCircle, X, Loader2, ArrowRight, User as UserIcon, Book as BookIcon, Calendar, Clock, Undo2, Plus, FileText, ChevronDown, ChevronRight } from 'lucide-react';
+import { Search, History, CheckCircle, X, Loader2, ArrowRight, User as UserIcon, Book as BookIcon, Calendar, Clock, Undo2, Plus, FileText, ChevronDown, ChevronRight, CheckSquare } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 
 interface Props {
@@ -15,6 +15,34 @@ interface Props {
     adminGlobalSetorId?: string | null;
 }
 
+// ── SelectionCheckbox ────────────────────────────────────────────────────────
+// Checkbox controlado com suporte ao estado "indeterminado" (parte dos livros marcada).
+const SelectionCheckbox: React.FC<{
+    checked: boolean;
+    indeterminate?: boolean;
+    onChange: () => void;
+    title?: string;
+    accent?: 'green' | 'orange';
+}> = ({ checked, indeterminate = false, onChange, title, accent = 'green' }) => {
+    const ref = React.useRef<HTMLInputElement>(null);
+
+    React.useEffect(() => {
+        if (ref.current) ref.current.indeterminate = indeterminate;
+    }, [indeterminate]);
+
+    return (
+        <input
+            ref={ref}
+            type="checkbox"
+            checked={checked}
+            onChange={onChange}
+            onClick={e => e.stopPropagation()}
+            title={title}
+            className={`w-[18px] h-[18px] rounded border-gray-300 cursor-pointer shrink-0 transition-transform hover:scale-110 ${accent === 'orange' ? 'accent-orange-500' : 'accent-ifrn-green'}`}
+        />
+    );
+};
+
 // ── LoanRow ──────────────────────────────────────────────────────────────────
 interface LoanRowProps {
     loan: BookLoan;
@@ -24,21 +52,55 @@ interface LoanRowProps {
     onDeleteBook?: (book: BookLoan['books'][number]) => void;
     isAdmin?: boolean;
     setores: Setor[];
+    /** Quando definido, exibe checkboxes para selecionar o empréstimo/livros para devolução em lote. */
+    selectable?: boolean;
+    selectedBookIds?: Set<string>;
+    onToggleLoan?: () => void;
+    onToggleBook?: (bookId: string) => void;
+    isPinned?: boolean;
 }
 
-const LoanRow: React.FC<LoanRowProps> = ({ loan, onViewDetail, onReturn, onDelete, onDeleteBook, isAdmin, setores }) => {
+const LoanRow: React.FC<LoanRowProps> = ({
+    loan,
+    onViewDetail,
+    onReturn,
+    onDelete,
+    onDeleteBook,
+    isAdmin,
+    setores,
+    selectable = false,
+    selectedBookIds,
+    onToggleLoan,
+    onToggleBook,
+    isPinned = false,
+}) => {
     const [expanded, setExpanded] = useState(false);
     const activeBooks = loan.books.filter(b => b.status === 'Ativo');
     const returnedBooks = loan.books.filter(b => b.status === 'Devolvido');
     const isReturned = loan.status === BookLoanStatus.RETURNED;
+    const selectedCount = activeBooks.filter(b => selectedBookIds?.has(b.id)).length;
+    const allSelected = activeBooks.length > 0 && selectedCount === activeBooks.length;
+    const someSelected = selectedCount > 0 && !allSelected;
 
     return (
-        <div className={`transition-colors ${isReturned ? 'bg-white' : 'bg-white hover:bg-gray-50/70'}`}>
+        <div className={`transition-colors ${isReturned ? 'bg-white' : selectedCount > 0 ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'bg-white hover:bg-gray-50/70'}`}>
             {/* Main Row */}
             <div
-                className="grid grid-cols-[32px_1fr_60px_170px] md:grid-cols-[32px_1fr_80px_60px_170px] lg:grid-cols-[32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer"
+                className={`grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer ${selectedCount > 0 ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}
                 onClick={() => setExpanded(prev => !prev)}
             >
+                {/* Selection checkbox */}
+                <div className="flex items-center justify-center">
+                    {selectable && !isReturned && (
+                        <SelectionCheckbox
+                            checked={allSelected}
+                            indeterminate={someSelected}
+                            onChange={() => onToggleLoan?.()}
+                            title={allSelected ? 'Desmarcar este empréstimo' : 'Selecionar este empréstimo para devolução em lote'}
+                        />
+                    )}
+                </div>
+
                 {/* Expand chevron */}
                 <span className="text-gray-400 w-5">
                     {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -48,6 +110,11 @@ const LoanRow: React.FC<LoanRowProps> = ({ loan, onViewDetail, onReturn, onDelet
                 <div className="min-w-0">
                     <div className="flex items-center gap-2">
                         <p className="font-semibold text-gray-800 text-sm truncate">{loan.personName}</p>
+                        {isPinned && !isReturned && (
+                            <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
+                                <CheckSquare size={10} /> Na devolução
+                            </span>
+                        )}
                         {isReturned && (
                             <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-full border border-emerald-100">
                                 <CheckCircle size={10} /> Devolvido
@@ -122,16 +189,30 @@ const LoanRow: React.FC<LoanRowProps> = ({ loan, onViewDetail, onReturn, onDelet
                             "{loan.observation}"
                         </p>
                     )}
+                    {selectable && activeBooks.length > 0 && (
+                        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-600 mb-2 px-1">
+                            <CheckSquare size={12} /> Marque os livros que deseja devolver em lote
+                        </p>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {loan.books.map(book => {
                             const isMP = book.code?.endsWith('MP');
                             const isBookReturned = book.status === 'Devolvido';
+                            const isBookSelected = !!selectedBookIds?.has(book.id);
                             return (
                                 <div
                                     key={book.id}
                                     className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-xs
-                                        ${isBookReturned ? 'bg-emerald-50/50 border-emerald-100 opacity-80' : isMP ? 'bg-orange-50 border-orange-100' : 'bg-white border-gray-100'}`}
+                                        ${isBookReturned ? 'bg-emerald-50/50 border-emerald-100 opacity-80' : isBookSelected ? 'bg-emerald-50 border-emerald-300' : isMP ? 'bg-orange-50 border-orange-100' : 'bg-white border-gray-100'}`}
                                 >
+                                    {selectable && !isBookReturned && (
+                                        <SelectionCheckbox
+                                            checked={isBookSelected}
+                                            onChange={() => onToggleBook?.(book.id)}
+                                            accent={isMP ? 'orange' : 'green'}
+                                            title={isBookSelected ? 'Desmarcar este livro' : 'Selecionar apenas este livro para devolução'}
+                                        />
+                                    )}
                                     <BookIcon size={14} className={isBookReturned ? 'text-emerald-500' : isMP ? 'text-orange-500' : 'text-blue-500'} />
                                     <div className="min-w-0 flex-1">
                                         <div className={`font-bold truncate ${isBookReturned ? 'line-through text-gray-400' : isMP ? 'text-orange-900' : 'text-gray-700'}`}>
@@ -189,9 +270,11 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
         <div className="transition-colors">
             {/* Group Header */}
             <div
-                className="grid grid-cols-[32px_1fr_60px_170px] md:grid-cols-[32px_1fr_80px_60px_170px] lg:grid-cols-[32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer hover:bg-gray-50/70"
+                className="grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer hover:bg-gray-50/70"
                 onClick={() => setExpanded(prev => !prev)}
             >
+                <span className="w-6" />
+
                 <span className="text-gray-400 w-5">
                     {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </span>
@@ -275,8 +358,14 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [showLoanModal, setShowLoanModal] = useState(false);
     const [showPartialReturnModal, setShowPartialReturnModal] = useState(false);
     const [selectedLoanForReturn, setSelectedLoanForReturn] = useState<BookLoan | null>(null);
-    const [returnAllSelected, setReturnAllSelected] = useState(false);
+    const [returnSelectedBookIds, setReturnSelectedBookIds] = useState<Set<string>>(new Set());
     const [isLoading, setIsLoading] = useState(false);
+
+    // ── Seleção para devolução em lote ───────────────────────────────────────
+    // Chave composta "loanId::bookId" para saber exatamente qual exemplar foi marcado.
+    const [selectedBookKeys, setSelectedBookKeys] = useState<Set<string>>(new Set());
+    const [showBatchReturnModal, setShowBatchReturnModal] = useState(false);
+    const [isBatchReturning, setIsBatchReturning] = useState(false);
     const [search, setSearch] = useState('');
     const [returnSearch, setReturnSearch] = useState('');
     const [personTypeFilter, setPersonTypeFilter] = useState<'ALL' | 'STUDENT' | 'SERVER'>('ALL');
@@ -551,6 +640,9 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
             await StorageService.saveBookLoan(updatedLoan);
             onUpdate();
             setShowPartialReturnModal(false);
+            setSelectedLoanForReturn(null);
+            setReturnSelectedBookIds(new Set());
+            setReturnSearch('');
             alert('Devolução registrada com sucesso!');
         } catch (err) {
             alert('Erro ao processar devolução.');
@@ -608,20 +700,25 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
     const enrichedLoans = loans; // A matrícula já deve vir do banco agora
 
-    const filteredLoans = enrichedLoans.filter(l => {
+    const matchesLoanSearch = (l: BookLoan) => {
         if (!search.trim()) return true;
         const searchTerms = normalizeText(search).split(/\s+/).filter((t: string) => t.length > 0);
         const loanText = normalizeText(`${l.personName} ${l.personMatricula || ''} ${l.books.map(b => `${b.title} ${b.code || ''}`).join(' ')}`);
         return searchTerms.every((term: string) => loanText.includes(term));
-    });
+    };
 
-    const activeLoans = filteredLoans.filter(l => {
-        const matchesStatus = l.status === BookLoanStatus.ACTIVE;
-        if (!matchesStatus) return false;
+    const filteredLoans = enrichedLoans.filter(matchesLoanSearch);
+
+    // Base da aba "Empréstimos Ativos".
+    const allActiveLoans = enrichedLoans.filter(l => l.status === BookLoanStatus.ACTIVE);
+
+    // Base filtrada por tipo de pessoa (usada apenas para os itens ainda não selecionados).
+    const allActiveLoansForType = allActiveLoans.filter(l => {
         if (personTypeFilter === 'STUDENT') return l.personType === 'Aluno';
         if (personTypeFilter === 'SERVER') return l.personType === 'Servidor';
         return true;
     });
+
     const historicalLoans = filteredLoans.filter(l => {
         const matchesStatus = l.status === BookLoanStatus.RETURNED;
         if (!matchesStatus) return false;
@@ -783,7 +880,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         p => !selectedPeople.some(sp => sp.matricula === p.matricula)
     );
 
-    // ── Seleção em massa na devolução ────────────────────────────────────────
+    // ── Devolução avulsa (modal de um empréstimo) ────────────────────────────
     const matchesReturnSearch = useCallback((book: BookLoan['books'][number]) => {
         if (!returnSearch) return true;
         const searchLower = returnSearch.toLowerCase();
@@ -801,25 +898,160 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         [selectedLoanForReturn, matchesReturnSearch]
     );
 
-    // Sempre que o modal/filtro mudar, o link volta ao estado inicial.
+    // Ao abrir outro empréstimo, começa sem livros marcados.
     React.useEffect(() => {
-        setReturnAllSelected(false);
-    }, [showPartialReturnModal, selectedLoanForReturn?.id, returnSearch]);
+        setReturnSelectedBookIds(new Set());
+    }, [selectedLoanForReturn?.id]);
+
+    const toggleReturnBook = (bookId: string) => {
+        setReturnSelectedBookIds(prev => {
+            const next = new Set(prev);
+            if (next.has(bookId)) next.delete(bookId); else next.add(bookId);
+            return next;
+        });
+    };
+
+    const allReturnableSelected =
+        returnableBooks.length > 0 && returnableBooks.every(b => returnSelectedBookIds.has(b.id));
 
     const handleToggleSelectAllReturns = () => {
         const ids = returnableBooks.map(b => b.id);
         if (ids.length === 0) return;
-
-        const allChecked = ids.every(id => {
-            const cb = document.getElementById(`book-${id}`) as HTMLInputElement | null;
-            return !!cb?.checked;
+        setReturnSelectedBookIds(prev => {
+            const next = new Set(prev);
+            if (ids.every(id => prev.has(id))) ids.forEach(id => next.delete(id));
+            else ids.forEach(id => next.add(id));
+            return next;
         });
+    };
 
-        ids.forEach(id => {
-            const cb = document.getElementById(`book-${id}`) as HTMLInputElement | null;
-            if (cb) cb.checked = !allChecked;
+    // ── Seleção para devolução em lote ────────────────────────────────────────
+    // Chave composta "loanId::bookId" para saber exatamente qual exemplar foi marcado.
+    const bookSelectionKey = (loanId: string, bookId: string) => `${loanId}::${bookId}`;
+
+    const getSelectedBookIdsForLoan = useCallback((loan: BookLoan): Set<string> => {
+        const ids = new Set<string>();
+        loan.books.forEach(book => {
+            if (book.status !== 'Devolvido' && selectedBookKeys.has(bookSelectionKey(loan.id, book.id))) {
+                ids.add(book.id);
+            }
         });
-        setReturnAllSelected(!allChecked);
+        return ids;
+    }, [selectedBookKeys]);
+
+    const hasLoanSelection = useCallback(
+        (loan: BookLoan) => getSelectedBookIdsForLoan(loan).size > 0,
+        [getSelectedBookIdsForLoan]
+    );
+
+    const toggleLoanSelection = (loan: BookLoan) => {
+        const activeBooks = loan.books.filter(b => b.status !== 'Devolvido');
+        if (activeBooks.length === 0) return;
+        const allSelected = activeBooks.every(b => selectedBookKeys.has(bookSelectionKey(loan.id, b.id)));
+        setSelectedBookKeys(prev => {
+            const next = new Set(prev);
+            activeBooks.forEach(b => {
+                const key = bookSelectionKey(loan.id, b.id);
+                if (allSelected) next.delete(key); else next.add(key);
+            });
+            return next;
+        });
+    };
+
+    const toggleBookSelection = (loan: BookLoan, bookId: string) => {
+        const key = bookSelectionKey(loan.id, bookId);
+        setSelectedBookKeys(prev => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            return next;
+        });
+    };
+
+    // Remove seleções que deixaram de existir (ex.: devolução feita em outro lugar).
+    React.useEffect(() => {
+        setSelectedBookKeys(prev => {
+            if (prev.size === 0) return prev;
+            const valid = new Set<string>();
+            loans.forEach(loan => loan.books.forEach(book => {
+                if (book.status !== 'Devolvido') valid.add(bookSelectionKey(loan.id, book.id));
+            }));
+            let changed = false;
+            const next = new Set<string>();
+            prev.forEach(key => {
+                if (valid.has(key)) next.add(key); else changed = true;
+            });
+            return changed ? next : prev;
+        });
+    }, [loans]);
+
+    // Empréstimos + livros marcados, prontos para a confirmação.
+    const selectedLoansForReturn = React.useMemo(() => {
+        return loans
+            .filter(loan => loan.status === BookLoanStatus.ACTIVE)
+            .map(loan => ({
+                loan,
+                bookIds: loan.books
+                    .filter(b => b.status !== 'Devolvido' && selectedBookKeys.has(bookSelectionKey(loan.id, b.id)))
+                    .map(b => b.id),
+            }))
+            .filter(item => item.bookIds.length > 0);
+    }, [loans, selectedBookKeys]);
+
+    const selectedBookCount = selectedLoansForReturn.reduce((total, item) => total + item.bookIds.length, 0);
+
+    const clearBatchSelection = () => setSelectedBookKeys(new Set());
+
+    const handleBatchReturn = async () => {
+        if (selectedLoansForReturn.length === 0 || isBatchReturning) return;
+
+        setIsBatchReturning(true);
+        try {
+            const now = new Date().toISOString();
+            let totalReturned = 0;
+            let peopleAffected = 0;
+
+            for (const { loan, bookIds } of selectedLoansForReturn) {
+                const idSet = new Set(bookIds);
+                const updatedBooks = loan.books.map(book =>
+                    idSet.has(book.id)
+                        ? { ...book, status: 'Devolvido' as const, returnDate: now, returnedBy: user.name }
+                        : book
+                );
+                const allReturned = updatedBooks.every(book => book.status === 'Devolvido');
+                const returnedTitles = loan.books
+                    .filter(book => idSet.has(book.id))
+                    .map(book => `${book.title} (#${book.code || 'S/C'})`)
+                    .join(', ');
+
+                await StorageService.saveBookLoan({
+                    ...loan,
+                    books: updatedBooks,
+                    status: allReturned ? BookLoanStatus.RETURNED : BookLoanStatus.ACTIVE,
+                    returnDate: allReturned ? now : loan.returnDate,
+                    history: [
+                        ...(loan.history || []),
+                        {
+                            action: `Devolução em lote: ${returnedTitles}`,
+                            user: user.name,
+                            timestamp: now,
+                        },
+                    ],
+                });
+
+                totalReturned += bookIds.length;
+                peopleAffected++;
+            }
+
+            setSelectedBookKeys(new Set());
+            setShowBatchReturnModal(false);
+            await Promise.resolve(onUpdate());
+            alert(`${totalReturned} livro(s) devolvido(s) com sucesso para ${peopleAffected} pessoa(s)!`);
+        } catch (error) {
+            console.error('Erro ao processar devolução em lote:', error);
+            alert('Erro ao processar devolução em lote. Tente novamente.');
+        } finally {
+            setIsBatchReturning(false);
+        }
     };
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -830,14 +1062,41 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     // Reset pagination when filters change
     React.useEffect(() => {
         setCurrentPage(1);
-    }, [search, activeSubTab]);
+    }, [search, activeSubTab, personTypeFilter]);
 
-    const totalPages = Math.ceil((activeSubTab === 'current' ? activeLoans.length : groupedHistory.length) / itemsPerPage);
-    
+    // Selecionados ficam fixos no topo, mesmo que a busca ou o filtro mudem.
+    const pinnedActiveLoans = React.useMemo(
+        () => allActiveLoans.filter(hasLoanSelection),
+        [allActiveLoans, hasLoanSelection]
+    );
+
+    const unpinnedFilteredActiveLoans = React.useMemo(
+        () => allActiveLoansForType.filter(l => !hasLoanSelection(l) && matchesLoanSearch(l)),
+        // `search` entra na dependência porque matchesLoanSearch lê o valor atual.
+        [allActiveLoansForType, hasLoanSelection, search]
+    );
+
+    const activeLoans = React.useMemo(
+        () => [...pinnedActiveLoans, ...unpinnedFilteredActiveLoans],
+        [pinnedActiveLoans, unpinnedFilteredActiveLoans]
+    );
+
+    const totalPages = Math.ceil((activeSubTab === 'current' ? unpinnedFilteredActiveLoans.length : groupedHistory.length) / itemsPerPage);
+
+    // Evita ficar em uma página que deixou de existir após selecionar/filtrar.
+    React.useEffect(() => {
+        setCurrentPage(prev => Math.min(prev, Math.max(1, totalPages)));
+    }, [totalPages]);
+
     const paginatedActive = React.useMemo(() => {
         const start = (currentPage - 1) * itemsPerPage;
-        return activeLoans.slice(start, start + itemsPerPage);
-    }, [activeLoans, currentPage]);
+        return unpinnedFilteredActiveLoans.slice(start, start + itemsPerPage);
+    }, [unpinnedFilteredActiveLoans, currentPage]);
+
+    const displayedActiveLoans = React.useMemo(
+        () => [...pinnedActiveLoans, ...paginatedActive],
+        [pinnedActiveLoans, paginatedActive]
+    );
 
     const paginatedHistory = React.useMemo(() => {
         const start = (currentPage - 1) * itemsPerPage;
@@ -852,7 +1111,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         onClick={() => setActiveSubTab('current')}
                         className={`pb-2 px-4 font-medium text-sm border-b-2 transition-colors ${activeSubTab === 'current' ? 'border-ifrn-green text-ifrn-green' : 'border-transparent text-gray-500'}`}
                     >
-                        Empréstimos Ativos ({activeLoans.length})
+                        Empréstimos Ativos ({allActiveLoans.length})
                     </button>
                     <button
                         onClick={() => setActiveSubTab('history')}
@@ -903,6 +1162,49 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 </div>
             </div>
 
+            {/* Dica de uso — some quando já há seleção (a barra verde assume o papel) */}
+            {activeSubTab === 'current' && selectedBookCount === 0 && (
+                <p className="flex items-center gap-1.5 text-[11px] text-gray-400 font-medium px-1">
+                    <CheckSquare size={13} className="text-gray-300" />
+                    Marque o check ao lado do nome para devolver vários empréstimos de uma vez. A seleção fica salva mesmo ao mudar a busca.
+                </p>
+            )}
+
+            {/* Barra de devolução em lote — aparece assim que houver livros marcados */}
+            {activeSubTab === 'current' && selectedBookCount > 0 && (
+                <div className="sticky top-2 z-30 flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 rounded-xl bg-gradient-to-r from-emerald-600 to-ifrn-green text-white shadow-lg shadow-emerald-900/20 border border-emerald-500/30">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                            <CheckSquare size={22} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-sm font-black">
+                                {selectedLoansForReturn.length} pessoa(s) selecionada(s) · {selectedBookCount} livro(s) para devolver
+                            </p>
+                            <p className="text-[11px] text-white/85">
+                                A seleção fica salva mesmo ao mudar ou apagar a busca. Marque mais alunos ou livros na lista abaixo.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={clearBatchSelection}
+                            className="px-3 py-2 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 border border-white/20 transition-colors"
+                        >
+                            Limpar seleção
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowBatchReturnModal(true)}
+                            className="px-4 py-2 rounded-lg bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-black shadow-sm transition-all flex items-center gap-2 active:scale-[0.98]"
+                        >
+                            <Undo2 size={16} /> Devolver em lote ({selectedBookCount})
+                        </button>
+                    </div>
+                </div>
+            )}
+
             {/* Expandable Table Layout */}
             <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
                 {(activeSubTab === 'current' ? activeLoans : groupedHistory).length === 0 ? (
@@ -912,8 +1214,9 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 ) : (
                     <>
                         {/* Table Header */}
-                        <div className="grid grid-cols-[32px_1fr_60px_170px] md:grid-cols-[32px_1fr_80px_60px_170px] lg:grid-cols-[32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                        <div className="grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                             <span className="w-6" />
+                            <span className="w-5" />
                             <span>Aluno</span>
                             <span className="hidden md:block text-right">Data</span>
                             <span className="text-center">Livros</span>
@@ -925,21 +1228,30 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         {/* Table Rows */}
                         <div className="divide-y divide-gray-50">
                             {activeSubTab === 'current'
-                                ? paginatedActive.map(loan => (
-                                    <LoanRow
-                                        key={loan.id}
-                                        loan={loan}
-                                        onViewDetail={() => setViewingLoan(loan)}
-                                        onReturn={() => {
-                                            setSelectedLoanForReturn(loan);
-                                            setShowPartialReturnModal(true);
-                                        }}
-                                        onDelete={isAdmin ? () => handleDeleteLoan(loan) : undefined}
-                                        onDeleteBook={isAdmin ? (book) => handleDeleteBookFromLoan(loan, book) : undefined}
-                                        isAdmin={isAdmin}
-                                        setores={setores}
-                                    />
-                                ))
+                                ? displayedActiveLoans.map(loan => {
+                                    const selectedIds = getSelectedBookIdsForLoan(loan);
+                                    const isPinned = hasLoanSelection(loan);
+                                    return (
+                                        <LoanRow
+                                            key={loan.id}
+                                            loan={loan}
+                                            selectable
+                                            isPinned={isPinned}
+                                            selectedBookIds={selectedIds}
+                                            onToggleLoan={() => toggleLoanSelection(loan)}
+                                            onToggleBook={(bookId) => toggleBookSelection(loan, bookId)}
+                                            onViewDetail={() => setViewingLoan(loan)}
+                                            onReturn={() => {
+                                                setSelectedLoanForReturn(loan);
+                                                setShowPartialReturnModal(true);
+                                            }}
+                                            onDelete={isAdmin ? () => handleDeleteLoan(loan) : undefined}
+                                            onDeleteBook={isAdmin ? (book) => handleDeleteBookFromLoan(loan, book) : undefined}
+                                            isAdmin={isAdmin}
+                                            setores={setores}
+                                        />
+                                    );
+                                })
                                 : paginatedHistory.map(group => (
                                     group.length === 1
                                         ? <LoanRow
@@ -976,7 +1288,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         {totalPages > 1 && (
                             <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
                                 <div className="text-xs text-gray-500 font-medium">
-                                    Mostrando <span className="text-gray-900">{(activeSubTab === 'current' ? paginatedActive : paginatedHistory).length}</span> de <span className="text-gray-900">{(activeSubTab === 'current' ? activeLoans : groupedHistory).length}</span> {(activeSubTab === 'current' ? 'empréstimos' : 'alunos no histórico')}
+                                    Mostrando <span className="text-gray-900">{(activeSubTab === 'current' ? paginatedActive : paginatedHistory).length}</span> de <span className="text-gray-900">{(activeSubTab === 'current' ? unpinnedFilteredActiveLoans : groupedHistory).length}</span> {(activeSubTab === 'current' ? 'empréstimos' : 'alunos no histórico')}
                                 </div>
                                 <div className="flex items-center gap-1">
                                     <button
@@ -1384,6 +1696,9 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         <div className="flex items-center justify-between">
                             <span className="text-[11px] font-medium text-gray-400">
                                 {returnableBooks.length} livro(s) pendente(s) de devolução
+                                {returnSelectedBookIds.size > 0 && (
+                                    <span className="ml-1 text-emerald-600 font-bold">• {returnSelectedBookIds.size} marcado(s)</span>
+                                )}
                             </span>
                             {returnableBooks.length > 0 && (
                                 <button
@@ -1391,7 +1706,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                     onClick={handleToggleSelectAllReturns}
                                     className="text-xs font-bold text-ifrn-green hover:text-ifrn-darkGreen hover:underline transition-colors"
                                 >
-                                    {returnAllSelected ? 'Desmarcar todos' : 'Selecionar todos'}
+                                    {allReturnableSelected ? 'Desmarcar todos' : 'Selecionar todos'}
                                 </button>
                             )}
                         </div>
@@ -1407,12 +1722,18 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             className={`group flex items-center justify-between p-3 rounded-xl border transition-all ${book.status === 'Devolvido' ? 'bg-gray-50/50 opacity-50 border-gray-100' : isMP ? 'bg-orange-50/30 border-orange-100 hover:border-orange-300' : 'bg-white border-gray-100 hover:border-ifrn-green/50'} ${book.status !== 'Devolvido' ? 'cursor-pointer active:scale-[0.99]' : ''}`}
                                             onClick={() => {
                                                 if (book.status === 'Devolvido') return;
-                                                const checkbox = document.getElementById(`book-${book.id}`) as HTMLInputElement;
-                                                if (checkbox) checkbox.checked = !checkbox.checked;
-                                                setReturnAllSelected(false);
+                                                toggleReturnBook(book.id);
                                             }}
                                         >
                                             <div className="flex items-center gap-3 min-w-0">
+                                                {book.status !== 'Devolvido' && (
+                                                    <SelectionCheckbox
+                                                        checked={returnSelectedBookIds.has(book.id)}
+                                                        onChange={() => toggleReturnBook(book.id)}
+                                                        accent={isMP ? 'orange' : 'green'}
+                                                        title={returnSelectedBookIds.has(book.id) ? 'Desmarcar este livro' : 'Marcar este livro'}
+                                                    />
+                                                )}
                                                 <div className={`shrink-0 p-2 rounded-lg ${book.status === 'Devolvido' ? 'bg-gray-100 text-gray-400' : isMP ? 'bg-orange-100 text-orange-600' : 'bg-green-50 text-ifrn-green'}`}>
                                                     <BookIcon size={16} />
                                                 </div>
@@ -1433,16 +1754,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                     )}
                                                 </div>
                                             </div>
-                                            {book.status !== 'Devolvido' && (
-                                                <div className="relative flex items-center">
-                                                    <input
-                                                        type="checkbox"
-                                                        id={`book-${book.id}`}
-                                                        className={`w-5 h-5 rounded border-gray-300 ${isMP ? 'accent-orange-500' : 'accent-ifrn-green'} cursor-pointer group-hover:scale-110 transition-transform`}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                        onChange={() => setReturnAllSelected(false)}
-                                                    />
-                                                </div>
+                                            {book.status !== 'Devolvido' && returnSelectedBookIds.has(book.id) && (
+                                                <CheckCircle size={18} className="text-emerald-500 shrink-0" />
                                             )}
                                         </div>
                                     );
@@ -1462,11 +1775,9 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             </button>
                             <button
                                 onClick={() => {
-                                    const selectedBookIds: string[] = [];
-                                    selectedLoanForReturn.books.forEach(b => {
-                                        const cb = document.getElementById(`book-${b.id}`) as HTMLInputElement;
-                                        if (cb && cb.checked) selectedBookIds.push(b.id);
-                                    });
+                                    const selectedBookIds = selectedLoanForReturn.books
+                                        .filter(b => b.status !== 'Devolvido' && returnSelectedBookIds.has(b.id))
+                                        .map(b => b.id);
                                     if (selectedBookIds.length === 0) {
                                         alert('Selecione pelo menos um livro para devolver.');
                                         return;
@@ -1481,6 +1792,76 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </div>
                     </div>
                 )}
+            </Modal>
+
+            {/* Batch Return Confirmation Modal */}
+            <Modal
+                isOpen={showBatchReturnModal}
+                onClose={() => {
+                    if (!isBatchReturning) setShowBatchReturnModal(false);
+                }}
+                title="Confirmar Devolução em Lote"
+            >
+                <div className="space-y-5">
+                    <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4">
+                        <p className="text-sm font-bold text-emerald-800">
+                            Você está devolvendo {selectedBookCount} livro(s) de {selectedLoansForReturn.length} pessoa(s).
+                        </p>
+                        <p className="text-xs text-emerald-600 mt-1">
+                            Confira a lista abaixo antes de confirmar. Esta ação não pode ser desfeita.
+                        </p>
+                    </div>
+
+                    <div className="space-y-2 max-h-[45vh] overflow-y-auto pr-1 custom-scrollbar">
+                        {selectedLoansForReturn.map(({ loan, bookIds }) => (
+                            <div key={loan.id} className="border border-gray-100 rounded-xl overflow-hidden">
+                                <div className="flex items-center justify-between gap-3 px-3 py-2 bg-gray-50">
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-bold text-gray-800 truncate">{loan.personName}</p>
+                                        <p className="text-[10px] text-gray-400 font-bold uppercase">
+                                            {loan.personMatricula || 'Matrícula não informada'}
+                                        </p>
+                                    </div>
+                                    <span className="shrink-0 text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                        {bookIds.length} livro(s)
+                                    </span>
+                                </div>
+                                <ul className="px-3 py-2 space-y-1">
+                                    {loan.books.filter(b => bookIds.includes(b.id)).map(book => (
+                                        <li key={book.id} className="flex items-center gap-2 text-xs text-gray-600">
+                                            <BookIcon size={12} className="text-emerald-500 shrink-0" />
+                                            <span className="truncate">{book.title}</span>
+                                            <span className="text-[10px] text-gray-400 shrink-0">#{book.code || 'S/C'}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="pt-4 flex justify-end gap-3 border-t">
+                        <button
+                            type="button"
+                            onClick={() => setShowBatchReturnModal(false)}
+                            disabled={isBatchReturning}
+                            className="px-5 py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleBatchReturn}
+                            disabled={isBatchReturning || selectedBookCount === 0}
+                            className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center gap-2 disabled:opacity-50 transition-colors"
+                        >
+                            {isBatchReturning ? (
+                                <><Loader2 className="animate-spin" size={18} /> Devolvendo...</>
+                            ) : (
+                                <><Undo2 size={18} /> Confirmar devolução ({selectedBookCount})</>
+                            )}
+                        </button>
+                    </div>
+                </div>
             </Modal>
 
             {/* Loan Detail Modal */}

@@ -132,7 +132,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
         <div className={`transition-colors ${isReturned ? 'bg-white' : selectedCount > 0 ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'bg-white hover:bg-gray-50/70'}`}>
             {/* Main Row */}
             <div
-                className={`grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer ${selectedCount > 0 ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}
+                className={`grid grid-cols-[18px_16px_minmax(0,1fr)_auto] gap-x-2 gap-y-2 items-center px-3 py-3 md:grid-cols-[24px_32px_1fr_80px_60px_184px] md:gap-x-3 md:gap-y-0 md:px-4 lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_184px] cursor-pointer ${selectedCount > 0 ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}
                 onClick={() => setExpanded(prev => !prev)}
             >
                 {/* Selection checkbox */}
@@ -148,14 +148,14 @@ const LoanRow: React.FC<LoanRowProps> = ({
                 </div>
 
                 {/* Expand chevron */}
-                <span className="text-gray-400 w-5">
+                <span className="text-gray-400 flex items-center justify-center md:w-5">
                     {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </span>
 
                 {/* Student info */}
                 <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <p className="font-semibold text-gray-800 text-sm truncate">{loan.personName}</p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="font-semibold text-gray-800 text-sm break-words md:truncate">{loan.personName}</p>
                         {isPinned && !isReturned && (
                             <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
                                 <CheckSquare size={10} /> Na devolução
@@ -167,7 +167,13 @@ const LoanRow: React.FC<LoanRowProps> = ({
                             </span>
                         )}
                     </div>
-                    <p className="text-[10px] text-gray-400 font-bold uppercase">{loan.personMatricula || 'Matrícula não informada'}</p>
+                    <p className="text-[10px] text-gray-400 font-bold uppercase break-words">{loan.personMatricula || 'Matrícula não informada'}</p>
+                    {/* Data/hora visível no celular (no desktop fica na coluna de data) */}
+                    <p className="md:hidden text-[10px] text-gray-500 font-medium mt-0.5">
+                        {isReturned ? 'Devolvido em ' : 'Empréstimo: '}
+                        {formatDate(displayTime)}
+                        {displayTime !== null ? ` às ${formatTime(displayTime)}` : ''}
+                    </p>
                 </div>
 
                 {/* Date */}
@@ -177,7 +183,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
                 </div>
 
                 {/* Book count badge */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-end gap-1.5 md:justify-start">
                     <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black border ${isReturned ? 'bg-gray-50 text-gray-500 border-gray-100' : 'bg-blue-50 text-blue-700 border-blue-100'}`}>
                         <BookIcon size={12} />
                         {loan.books.length}
@@ -197,10 +203,14 @@ const LoanRow: React.FC<LoanRowProps> = ({
                     {loan.setor_id ? (setores.find(s => s.id === loan.setor_id)?.name || '---') : '---'}
                 </div>
 
-                {/* Actions */}
-                <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+                {/* Actions — no celular ocupa uma linha própria abaixo do nome */}
+                <div
+                    className="col-span-4 flex items-center justify-end gap-1.5 md:col-span-1 md:col-start-6 md:row-start-1 md:gap-2 lg:col-start-8"
+                    onClick={e => e.stopPropagation()}
+                >
                     {!isReturned && (
                         <button
+                            type="button"
                             onClick={onReturn}
                             className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg text-xs font-bold transition-all shadow-sm whitespace-nowrap"
                         >
@@ -208,19 +218,21 @@ const LoanRow: React.FC<LoanRowProps> = ({
                         </button>
                     )}
                     <button
+                        type="button"
                         onClick={onViewDetail}
-                        className="p-1.5 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-lg transition-colors"
+                        className="p-2 md:p-1.5 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-lg transition-colors"
                         title="Ver detalhes completos"
                     >
-                        <FileText size={15} />
+                        <FileText size={16} />
                     </button>
                     {isAdmin && onDelete && (
                         <button
+                            type="button"
                             onClick={onDelete}
-                            className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            className="p-2 md:p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                             title="Excluir empréstimo"
                         >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                         </button>
                     )}
                 </div>
@@ -228,7 +240,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
 
             {/* Expanded book list */}
             {expanded && (
-                <div className="px-12 pb-4 pt-1 bg-gray-50/50 border-t border-gray-100">
+                <div className="px-3 pb-4 pt-2 md:px-12 md:pb-4 md:pt-1 bg-gray-50/50 border-t border-gray-100">
                     {loan.observation && (
                         <p className="text-[11px] italic text-gray-500 mb-3 px-1">
                             <span className="font-bold not-italic text-gray-400 uppercase text-[9px] tracking-widest mr-1">Obs:</span>
@@ -261,7 +273,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
                                     )}
                                     <BookIcon size={14} className={isBookReturned ? 'text-emerald-500' : isMP ? 'text-orange-500' : 'text-blue-500'} />
                                     <div className="min-w-0 flex-1">
-                                        <div className={`font-bold truncate ${isBookReturned ? 'line-through text-gray-400' : isMP ? 'text-orange-900' : 'text-gray-700'}`}>
+                                        <div className={`font-bold break-words leading-snug ${isBookReturned ? 'line-through text-gray-400' : isMP ? 'text-orange-900' : 'text-gray-700'}`}>
                                             {book.title}
                                             {isMP && <span className="ml-1 text-[8px] bg-orange-200 text-orange-900 px-1 py-0.5 rounded font-black uppercase tracking-tighter align-middle">MP</span>}
                                         </div>
@@ -320,18 +332,18 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
         <div className="transition-colors">
             {/* Group Header */}
             <div
-                className="grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-3 cursor-pointer hover:bg-gray-50/70"
+                className="grid grid-cols-[18px_16px_minmax(0,1fr)_auto] gap-x-2 gap-y-1 items-center px-3 py-3 md:grid-cols-[24px_32px_1fr_80px_60px_184px] md:gap-x-3 md:gap-y-0 md:px-4 lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_184px] cursor-pointer hover:bg-gray-50/70"
                 onClick={() => setExpanded(prev => !prev)}
             >
-                <span className="w-6" />
+                <span className="w-[18px] md:w-6" />
 
-                <span className="text-gray-400 w-5">
+                <span className="text-gray-400 flex items-center justify-center md:w-5">
                     {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 </span>
 
                 <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <p className="font-semibold text-gray-800 text-sm truncate">{first.personName}</p>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="font-semibold text-gray-800 text-sm break-words md:truncate">{first.personName}</p>
                         {allReturned && (
                             <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-600 px-2 py-0.5 rounded-full border border-emerald-100">
                                 <CheckCircle size={10} /> Devolvido
@@ -343,7 +355,15 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                             </span>
                         )}
                     </div>
-                    <p className="text-[10px] text-gray-400 font-bold uppercase">{first.personMatricula || 'Matrícula não informada'}</p>
+                    <p className="text-[10px] text-gray-400 font-bold uppercase break-words">{first.personMatricula || 'Matrícula não informada'}</p>
+                    {/* Data/hora de devolução visível no celular */}
+                    <p className="md:hidden text-[10px] text-gray-500 font-medium mt-0.5">
+                        {latest && earliest
+                            ? sameDay
+                                ? `Devolvido em ${latest.toLocaleDateString('pt-BR')} às ${latest.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                                : `Devoluções: ${earliest.toLocaleDateString('pt-BR')} – ${latest.toLocaleDateString('pt-BR')}`
+                            : 'Sem data de devolução'}
+                    </p>
                 </div>
 
                 {/* Date range (devoluções) */}
@@ -361,7 +381,7 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                 </div>
 
                 {/* Total book count */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-end gap-1.5 md:justify-start">
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black border bg-gray-50 text-gray-500 border-gray-100">
                         <BookIcon size={12} />{totalBooks}
                     </span>
@@ -378,12 +398,12 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                 </div>
 
                 {/* Actions placeholder */}
-                <div className="w-[60px]" />
+                <div className="hidden md:block md:w-[60px]" />
             </div>
 
             {/* Sub-loans */}
             {expanded && (
-                <div className="border-t border-gray-100 bg-gray-50/40 pl-8">
+                <div className="border-t border-gray-100 bg-gray-50/40 md:pl-8">
                     {loans.map(loan => (
                         <div key={loan.id} className="border-b border-gray-100 last:border-b-0">
                             <LoanRow
@@ -1161,45 +1181,45 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div className="flex gap-4 items-center">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 md:gap-4">
+                <div className="flex flex-wrap gap-2 sm:gap-4 items-center w-full md:w-auto border-b border-gray-200 md:border-b-0">
                     <button
                         onClick={() => setActiveSubTab('current')}
-                        className={`pb-2 px-4 font-medium text-sm border-b-2 transition-colors ${activeSubTab === 'current' ? 'border-ifrn-green text-ifrn-green' : 'border-transparent text-gray-500'}`}
+                        className={`pb-2 px-2 sm:px-4 font-medium text-sm border-b-2 transition-colors whitespace-nowrap ${activeSubTab === 'current' ? 'border-ifrn-green text-ifrn-green' : 'border-transparent text-gray-500'}`}
                     >
                         Empréstimos Ativos ({allActiveLoans.length})
                     </button>
                     <button
                         onClick={() => setActiveSubTab('history')}
-                        className={`pb-2 px-4 font-medium text-sm border-b-2 transition-colors ${activeSubTab === 'history' ? 'border-ifrn-green text-ifrn-green' : 'border-transparent text-gray-500'}`}
+                        className={`pb-2 px-2 sm:px-4 font-medium text-sm border-b-2 transition-colors whitespace-nowrap ${activeSubTab === 'history' ? 'border-ifrn-green text-ifrn-green' : 'border-transparent text-gray-500'}`}
                     >
                         Histórico
                     </button>
                 </div>
 
-                <div className="flex gap-2 bg-gray-100 p-1 rounded-lg">
+                <div className="flex gap-1 sm:gap-2 bg-gray-100 p-1 rounded-lg w-full md:w-auto">
                     <button
                         onClick={() => setPersonTypeFilter('ALL')}
-                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${personTypeFilter === 'ALL' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                        className={`flex-1 md:flex-none px-2 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-all whitespace-nowrap ${personTypeFilter === 'ALL' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
                     >
                         Todos
                     </button>
                     <button
                         onClick={() => setPersonTypeFilter('STUDENT')}
-                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${personTypeFilter === 'STUDENT' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                        className={`flex-1 md:flex-none px-2 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-all whitespace-nowrap ${personTypeFilter === 'STUDENT' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
                     >
                         Alunos
                     </button>
                     <button
                         onClick={() => setPersonTypeFilter('SERVER')}
-                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all ${personTypeFilter === 'SERVER' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                        className={`flex-1 md:flex-none px-2 sm:px-3 py-1.5 rounded-md text-xs font-bold transition-all whitespace-nowrap ${personTypeFilter === 'SERVER' ? 'bg-white text-ifrn-green shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
                     >
                         Servidores
                     </button>
                 </div>
 
-                <div className="flex flex-wrap gap-2 w-full md:w-auto">
-                    <div className="relative flex-1 md:w-64">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 w-full md:w-auto">
+                    <div className="relative w-full sm:flex-1 md:flex-none md:w-64">
                         <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
                         <input
                             type="text"
@@ -1211,7 +1231,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                     </div>
                     <button
                         onClick={() => setShowLoanModal(true)}
-                        className="px-4 py-2 bg-ifrn-green text-white rounded-lg hover:bg-ifrn-darkGreen flex items-center gap-2 transition-colors font-medium text-sm"
+                        className="px-4 py-2 bg-ifrn-green text-white rounded-lg hover:bg-ifrn-darkGreen flex items-center justify-center gap-2 transition-colors font-medium text-sm whitespace-nowrap"
                     >
                         <ArrowRight size={18} /> Novo Empréstimo
                     </button>
@@ -1228,7 +1248,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
             {/* Barra de devolução em lote — aparece assim que houver livros marcados */}
             {activeSubTab === 'current' && selectedBookCount > 0 && (
-                <div className="sticky top-2 z-30 flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 rounded-xl bg-gradient-to-r from-emerald-600 to-ifrn-green text-white shadow-lg shadow-emerald-900/20 border border-emerald-500/30">
+                <div className="sticky top-2 z-30 flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 sm:p-4 rounded-xl bg-gradient-to-r from-emerald-600 to-ifrn-green text-white shadow-lg shadow-emerald-900/20 border border-emerald-500/30">
                     <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                             <CheckSquare size={22} />
@@ -1242,18 +1262,18 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto lg:shrink-0">
                         <button
                             type="button"
                             onClick={clearBatchSelection}
-                            className="px-3 py-2 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 border border-white/20 transition-colors"
+                            className="px-3 py-2 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 border border-white/20 transition-colors justify-center"
                         >
                             Limpar seleção
                         </button>
                         <button
                             type="button"
                             onClick={() => setShowBatchReturnModal(true)}
-                            className="px-4 py-2 rounded-lg bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-black shadow-sm transition-all flex items-center gap-2 active:scale-[0.98]"
+                            className="px-4 py-2 rounded-lg bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-black shadow-sm transition-all flex items-center justify-center gap-2 active:scale-[0.98]"
                         >
                             <Undo2 size={16} /> Devolver em lote ({selectedBookCount})
                         </button>
@@ -1270,7 +1290,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 ) : (
                     <>
                         {/* Table Header */}
-                        <div className="grid grid-cols-[24px_32px_1fr_60px_170px] md:grid-cols-[24px_32px_1fr_80px_60px_170px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_170px] gap-x-3 items-center px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                        <div className="hidden md:grid md:grid-cols-[24px_32px_1fr_80px_60px_184px] lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_184px] gap-x-3 items-center px-4 py-2.5 bg-gray-50 border-b border-gray-100 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                             <span className="w-6" />
                             <span className="w-5" />
                             <span>Aluno</span>
@@ -1278,7 +1298,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             <span className="text-center">Livros</span>
                             <span className="hidden lg:block text-right">Operador</span>
                             <span className="hidden lg:block">Setor</span>
-                            <div className="w-[170px]" />
+                            <div className="w-[184px]" />
                         </div>
 
                         {/* Table Rows */}
@@ -1342,11 +1362,11 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
                         {/* Pagination UI */}
                         {totalPages > 1 && (
-                            <div className="px-4 py-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
-                                <div className="text-xs text-gray-500 font-medium">
+                            <div className="px-3 sm:px-4 py-3 bg-gray-50 border-t border-gray-100 flex flex-col sm:flex-row items-center gap-3 sm:justify-between">
+                                <div className="text-xs text-gray-500 font-medium text-center sm:text-left">
                                     Mostrando <span className="text-gray-900">{(activeSubTab === 'current' ? paginatedActive : paginatedHistory).length}</span> de <span className="text-gray-900">{(activeSubTab === 'current' ? unpinnedFilteredActiveLoans : groupedHistory).length}</span> {(activeSubTab === 'current' ? 'empréstimos' : 'alunos no histórico')}
                                 </div>
-                                <div className="flex items-center gap-1">
+                                <div className="flex flex-wrap items-center justify-center gap-1">
                                     <button
                                         disabled={currentPage === 1}
                                         onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
@@ -1427,8 +1447,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                 {selectedPeople.map(p => (
                                     <div key={p.matricula || p.name} className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
                                         <div className="min-w-0">
-                                            <p className="font-bold text-blue-900 text-sm truncate">{p.name}</p>
-                                            <p className="text-[10px] text-blue-700 font-bold uppercase">{p.matricula || 'Não informada'} • {p.type}</p>
+                                            <p className="font-bold text-blue-900 text-sm break-words leading-snug">{p.name}</p>
+                                            <p className="text-[10px] text-blue-700 font-bold uppercase break-words">{p.matricula || 'Não informada'} • {p.type}</p>
                                         </div>
                                         <button
                                             type="button"
@@ -1606,13 +1626,13 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                     const isMP = b.code?.endsWith('MP');
                                     return (
                                         <div key={b.id} className={`p-2 rounded-xl border ${isMP ? 'bg-orange-50/30 border-orange-100' : 'bg-gray-50/50 border-gray-100'} flex flex-col gap-2`}>
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-2">
-                                                    <span className={`px-2 py-0.5 text-[9px] font-black rounded-full border ${isMP ? 'bg-orange-100 text-orange-800 border-orange-200' : 'bg-ifrn-green/10 text-ifrn-darkGreen border-ifrn-green/20'}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span className={`px-2 py-0.5 text-[9px] font-black rounded-full border break-words ${isMP ? 'bg-orange-100 text-orange-800 border-orange-200' : 'bg-ifrn-green/10 text-ifrn-darkGreen border-ifrn-green/20'}`}>
                                                         {b.title} <span className="opacity-60 font-medium">({b.code || 'S/C'})</span>
                                                     </span>
                                                 </div>
-                                                <button onClick={() => handleRemoveBook(b.id)} className="text-gray-400 hover:text-red-500 transition-colors"><X size={14} /></button>
+                                                <button onClick={() => handleRemoveBook(b.id)} className="text-gray-400 hover:text-red-500 transition-colors shrink-0"><X size={14} /></button>
                                             </div>
                                             <input 
                                                 id={`book-obs-${b.id}`}
@@ -1674,7 +1694,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </div>
                     )}
 
-                    <div className="pt-6 flex justify-end gap-3 border-t">
+                    <div className="pt-4 sm:pt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 border-t">
                         <button
                             type="button"
                             onClick={() => {
@@ -1691,14 +1711,14 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                 setBookSearch('');
                                 setObservation('');
                             }}
-                            className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm"
+                            className="px-4 py-2.5 sm:py-2 text-gray-600 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 sm:border-0"
                         >
                             Cancelar
                         </button>
                         <button
                             onClick={handleCreateLoan}
                             disabled={isLoading || selectedPeople.length === 0 || selectedBooks.length === 0}
-                            className="px-6 py-2 bg-ifrn-green text-white rounded-lg hover:bg-ifrn-darkGreen font-bold flex items-center gap-2 disabled:opacity-50"
+                            className="px-6 py-2.5 sm:py-2 bg-ifrn-green text-white rounded-lg hover:bg-ifrn-darkGreen font-bold flex items-center justify-center gap-2 disabled:opacity-50"
                         >
                             {isLoading ? <Loader2 className="animate-spin" size={18} /> : `Finalizar Empréstimo${selectedPeople.length > 1 ? ` (${selectedPeople.length} pessoas)` : ''}`}
                         </button>
@@ -1717,15 +1737,20 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 title="Confirmar Devolução de Livros"
             >
                 {selectedLoanForReturn && (
-                    <div className="space-y-6">
+                    <div className="space-y-4 sm:space-y-6">
                         <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100/50">
-                            <div className="flex items-center justify-between mb-1">
-                                <p className="text-sm font-bold text-blue-700">{selectedLoanForReturn.personName}</p>
-                                <span className="text-[10px] font-bold text-blue-400 uppercase bg-white/50 px-2 py-0.5 rounded-full border border-blue-100">
+                            <div className="flex items-start justify-between gap-2 mb-1">
+                                <div className="min-w-0">
+                                    <p className="text-sm font-bold text-blue-700 break-words leading-snug">{selectedLoanForReturn.personName}</p>
+                                    <p className="text-[10px] font-bold text-blue-500 uppercase break-words">
+                                        {selectedLoanForReturn.personMatricula || 'Matrícula não informada'}
+                                    </p>
+                                </div>
+                                <span className="shrink-0 text-[10px] font-bold text-blue-400 uppercase bg-white/50 px-2 py-0.5 rounded-full border border-blue-100">
                                     {selectedLoanForReturn.personType === PersonType.STUDENT ? 'ALUNO' : 'SERVIDOR'}
                                 </span>
                             </div>
-                            <p className="text-xs text-blue-500">Selecione os livros que estão sendo devolvidos agora:</p>
+                            <p className="text-xs text-blue-500 mt-1">Selecione os livros que estão sendo devolvidos agora:</p>
                         </div>
 
                         {/* Return Search Filter */}
@@ -1749,7 +1774,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </div>
 
                         {/* Selecionar todos */}
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between">
                             <span className="text-[11px] font-medium text-gray-400">
                                 {returnableBooks.length} livro(s) pendente(s) de devolução
                                 {returnSelectedBookIds.size > 0 && (
@@ -1767,7 +1792,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             )}
                         </div>
 
-                        <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1 custom-scrollbar">
+                        <div className="space-y-2 max-h-[50vh] sm:max-h-[400px] overflow-y-auto pr-1 custom-scrollbar">
                             {selectedLoanForReturn.books
                                 .filter(matchesReturnSearch)
                                 .map(book => {
@@ -1775,13 +1800,13 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                     return (
                                         <div
                                             key={book.id}
-                                            className={`group flex items-center justify-between p-3 rounded-xl border transition-all ${book.status === 'Devolvido' ? 'bg-gray-50/50 opacity-50 border-gray-100' : isMP ? 'bg-orange-50/30 border-orange-100 hover:border-orange-300' : 'bg-white border-gray-100 hover:border-ifrn-green/50'} ${book.status !== 'Devolvido' ? 'cursor-pointer active:scale-[0.99]' : ''}`}
+                                            className={`group flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-xl border transition-all ${book.status === 'Devolvido' ? 'bg-gray-50/50 opacity-50 border-gray-100' : isMP ? 'bg-orange-50/30 border-orange-100 hover:border-orange-300' : 'bg-white border-gray-100 hover:border-ifrn-green/50'} ${book.status !== 'Devolvido' ? 'cursor-pointer active:scale-[0.99]' : ''}`}
                                             onClick={() => {
                                                 if (book.status === 'Devolvido') return;
                                                 toggleReturnBook(book.id);
                                             }}
                                         >
-                                            <div className="flex items-center gap-3 min-w-0">
+                                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                                                 {book.status !== 'Devolvido' && (
                                                     <SelectionCheckbox
                                                         checked={returnSelectedBookIds.has(book.id)}
@@ -1790,23 +1815,23 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                         title={returnSelectedBookIds.has(book.id) ? 'Desmarcar este livro' : 'Marcar este livro'}
                                                     />
                                                 )}
-                                                <div className={`shrink-0 p-2 rounded-lg ${book.status === 'Devolvido' ? 'bg-gray-100 text-gray-400' : isMP ? 'bg-orange-100 text-orange-600' : 'bg-green-50 text-ifrn-green'}`}>
+                                                <div className={`hidden sm:flex shrink-0 p-2 rounded-lg ${book.status === 'Devolvido' ? 'bg-gray-100 text-gray-400' : isMP ? 'bg-orange-100 text-orange-600' : 'bg-green-50 text-ifrn-green'}`}>
                                                     <BookIcon size={16} />
                                                 </div>
-                                                <div className="min-w-0">
-                                                    <p className={`text-sm font-bold truncate ${book.status === 'Devolvido' ? 'text-gray-400 line-through' : isMP ? 'text-orange-900' : 'text-gray-700'}`}>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className={`text-sm font-bold break-words leading-snug ${book.status === 'Devolvido' ? 'text-gray-400 line-through' : isMP ? 'text-orange-900' : 'text-gray-700'}`}>
                                                         {book.title}
                                                         {isMP && (
                                                             <span className="ml-2 text-[8px] bg-orange-200 text-orange-900 px-1.5 py-0.5 rounded font-black uppercase tracking-tighter align-middle font-sans">MP</span>
                                                         )}
                                                     </p>
-                                                    <div className="flex items-center gap-2 mt-0.5">
+                                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
                                                         <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tight">CÓD: <span className={book.status === 'Devolvido' ? '' : isMP ? 'text-orange-700' : 'text-gray-600'}>{book.code || '---'}</span></span>
                                                         <span className="text-[10px] text-gray-300">•</span>
                                                         <span className="text-[10px] text-gray-400 font-bold uppercase tracking-tight">SÉRIE: <span className={book.status === 'Devolvido' ? '' : isMP ? 'text-orange-700' : 'text-gray-600'}>{book.series || '---'}</span></span>
                                                     </div>
                                                     {book.status === 'Devolvido' && (
-                                                        <p className="text-[9px] text-emerald-600 font-bold uppercase mt-1 flex items-center gap-1"><CheckCircle size={10} /> Devolvido em {new Date(book.returnDate!).toLocaleDateString('pt-BR')}</p>
+                                                        <p className="text-[9px] text-emerald-600 font-bold uppercase mt-1 flex flex-wrap items-center gap-1"><CheckCircle size={10} /> Devolvido em {new Date(book.returnDate!).toLocaleDateString('pt-BR')}</p>
                                                     )}
                                                 </div>
                                             </div>
@@ -1818,14 +1843,14 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                 })}
                         </div>
 
-                        <div className="pt-6 flex justify-end gap-3 border-t bg-white">
+                        <div className="pt-4 sm:pt-6 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 border-t bg-white">
                             <button
                                 onClick={() => { 
                                     setShowPartialReturnModal(false); 
                                     setSelectedLoanForReturn(null); 
                                     setReturnSearch(''); 
                                 }}
-                                className="px-5 py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors"
+                                className="px-5 py-2.5 sm:py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors border border-gray-200 sm:border-0"
                             >
                                 Cancelar
                             </button>
@@ -1841,7 +1866,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                     handlePartialReturn(selectedLoanForReturn, selectedBookIds);
                                 }}
                                 disabled={isLoading}
-                                className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center gap-2 disabled:opacity-50"
+                                className="px-6 py-2.5 sm:py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center justify-center gap-2 disabled:opacity-50"
                             >
                                 {isLoading ? <Loader2 className="animate-spin" size={18} /> : 'Confirmar Devolução'}
                             </button>
@@ -1871,10 +1896,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                     <div className="space-y-2 max-h-[45vh] overflow-y-auto pr-1 custom-scrollbar">
                         {selectedLoansForReturn.map(({ loan, bookIds }) => (
                             <div key={loan.id} className="border border-gray-100 rounded-xl overflow-hidden">
-                                <div className="flex items-center justify-between gap-3 px-3 py-2 bg-gray-50">
+                                <div className="flex items-start sm:items-center justify-between gap-3 px-3 py-2 bg-gray-50">
                                     <div className="min-w-0">
-                                        <p className="text-sm font-bold text-gray-800 truncate">{loan.personName}</p>
-                                        <p className="text-[10px] text-gray-400 font-bold uppercase">
+                                        <p className="text-sm font-bold text-gray-800 break-words leading-snug">{loan.personName}</p>
+                                        <p className="text-[10px] text-gray-400 font-bold uppercase break-words">
                                             {loan.personMatricula || 'Matrícula não informada'}
                                         </p>
                                     </div>
@@ -1884,9 +1909,9 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                 </div>
                                 <ul className="px-3 py-2 space-y-1">
                                     {loan.books.filter(b => bookIds.includes(b.id)).map(book => (
-                                        <li key={book.id} className="flex items-center gap-2 text-xs text-gray-600">
-                                            <BookIcon size={12} className="text-emerald-500 shrink-0" />
-                                            <span className="truncate">{book.title}</span>
+                                        <li key={book.id} className="flex items-start gap-2 text-xs text-gray-600">
+                                            <BookIcon size={12} className="text-emerald-500 shrink-0 mt-0.5" />
+                                            <span className="min-w-0 flex-1 break-words leading-snug">{book.title}</span>
                                             <span className="text-[10px] text-gray-400 shrink-0">#{book.code || 'S/C'}</span>
                                         </li>
                                     ))}
@@ -1895,12 +1920,12 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         ))}
                     </div>
 
-                    <div className="pt-4 flex justify-end gap-3 border-t">
+                    <div className="pt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 border-t">
                         <button
                             type="button"
                             onClick={() => setShowBatchReturnModal(false)}
                             disabled={isBatchReturning}
-                            className="px-5 py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50"
+                            className="px-5 py-2.5 sm:py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50 border border-gray-200 sm:border-0"
                         >
                             Cancelar
                         </button>
@@ -1908,7 +1933,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             type="button"
                             onClick={handleBatchReturn}
                             disabled={isBatchReturning || selectedBookCount === 0}
-                            className="px-6 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center gap-2 disabled:opacity-50 transition-colors"
+                            className="px-6 py-2.5 sm:py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
                         >
                             {isBatchReturning ? (
                                 <><Loader2 className="animate-spin" size={18} /> Devolvendo...</>
@@ -1932,15 +1957,15 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 {viewingLoan && (
                     <div className="space-y-6 max-h-[80vh] overflow-y-auto pr-2 custom-scrollbar">
                         {/* Student Info */}
-                        <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
-                            <div className="w-12 h-12 bg-ifrn-green/10 text-ifrn-green rounded-full flex items-center justify-center">
-                                <UserIcon size={24} />
+                        <div className="flex items-start sm:items-center gap-3 sm:gap-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
+                            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-ifrn-green/10 text-ifrn-green rounded-full flex items-center justify-center shrink-0">
+                                <UserIcon size={22} />
                             </div>
-                            <div>
-                                <h3 className="font-bold text-gray-800 text-lg">{viewingLoan.personName}</h3>
-                                <p className="text-sm text-gray-500 font-medium">Matrícula: {viewingLoan.personMatricula || 'Não informada'}</p>
+                            <div className="min-w-0">
+                                <h3 className="font-bold text-gray-800 text-base sm:text-lg break-words leading-snug">{viewingLoan.personName}</h3>
+                                <p className="text-sm text-gray-500 font-medium break-words">Matrícula: {viewingLoan.personMatricula || 'Não informada'}</p>
                                 {viewingLoan.setor_id && (
-                                    <p className="text-xs text-gray-400 font-medium mt-1">Setor: {setores.find(s => s.id === viewingLoan.setor_id)?.name || '---'}</p>
+                                    <p className="text-xs text-gray-400 font-medium mt-1 break-words">Setor: {setores.find(s => s.id === viewingLoan.setor_id)?.name || '---'}</p>
                                 )}
                             </div>
                         </div>
@@ -1972,19 +1997,19 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                 className={`p-4 cursor-pointer hover:bg-gray-50/50 transition-colors ${isExpanded ? 'bg-gray-50/30' : ''}`}
                                                 onClick={() => setExpandedBookIdInModal(isExpanded ? null : book.id)}
                                             >
-                                                <div className="flex justify-between items-center">
+                                                <div className="flex justify-between items-start sm:items-center gap-3">
                                                     <div className="flex-1 min-w-0">
-                                                        <h4 className={`font-bold truncate ${isMP && book.status !== 'Devolvido' ? 'text-orange-900' : 'text-gray-800'}`}>
+                                                        <h4 className={`font-bold text-sm sm:text-base break-words leading-snug ${isMP && book.status !== 'Devolvido' ? 'text-orange-900' : 'text-gray-800'}`}>
                                                             {book.title}
                                                             {isMP && (
                                                                 <span className="ml-2 text-[8px] bg-orange-200 text-orange-900 px-1.5 py-0.5 rounded font-black uppercase tracking-tighter align-middle">MP</span>
                                                             )}
                                                         </h4>
-                                                        <p className="text-[10px] text-gray-400 font-bold uppercase mt-1">
+                                                        <p className="text-[10px] text-gray-400 font-bold uppercase mt-1 break-words">
                                                             CÓD: <span className={isMP && book.status !== 'Devolvido' ? 'text-orange-700' : 'text-gray-600'}>{book.code || '---'}</span> • SÉRIE: <span className={isMP && book.status !== 'Devolvido' ? 'text-orange-700' : 'text-gray-600'}>{book.series || '---'}</span>
                                                         </p>
                                                     </div>
-                                                    <div className="flex items-center gap-3 ml-4">
+                                                    <div className="flex items-center gap-2 sm:gap-3 ml-1 sm:ml-4 shrink-0">
                                                         <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${book.status === 'Devolvido' ? 'bg-emerald-100 text-emerald-700' : isMP ? 'bg-orange-100 text-orange-700' : 'bg-blue-100 text-blue-700'}`}>
                                                             {book.status}
                                                         </span>
@@ -1997,13 +2022,13 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                 {/* Book Specific Loan Details (Expandable) */}
                                                 {isExpanded && (
                                                     <div className="mt-4 pt-4 border-t border-gray-100/50 animate-in fade-in slide-in-from-top-2 duration-200">
-                                                        <div className="grid grid-cols-2 gap-3">
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                                             <div className="p-2.5 bg-gray-50/50 rounded-xl border border-gray-100">
                                                                 <p className="text-[9px] text-gray-400 font-bold uppercase tracking-wider mb-1">Empréstimo</p>
                                                                 <p className="text-[11px] font-bold text-gray-700">
                                                                     {(book.loanDate || viewingLoan.loanDate) ? new Date(book.loanDate || viewingLoan.loanDate).toLocaleDateString('pt-BR') : '---'} às {(book.loanDate || viewingLoan.loanDate) ? new Date(book.loanDate || viewingLoan.loanDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '---'}
                                                                 </p>
-                                                                <p className="text-[9px] text-gray-400 mt-1 uppercase">Por: <span className="font-bold text-gray-600">{book.loanedBy || viewingLoan.loanedBy}</span></p>
+                                                                <p className="text-[9px] text-gray-400 mt-1 uppercase break-words">Por: <span className="font-bold text-gray-600">{book.loanedBy || viewingLoan.loanedBy}</span></p>
                                                             </div>
 
                                                             {book.status === 'Devolvido' && book.returnDate ? (
@@ -2012,7 +2037,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                                     <p className="text-[11px] font-bold text-emerald-700">
                                                                         {new Date(book.returnDate || viewingLoan.returnDate || '').toLocaleDateString('pt-BR')} às {new Date(book.returnDate || viewingLoan.returnDate || '').toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                                                                     </p>
-                                                                    <p className="text-[9px] text-emerald-500 mt-1 uppercase">Para: <span className="font-bold text-emerald-600">{book.returnedBy || '---'}</span></p>
+                                                                    <p className="text-[9px] text-emerald-500 mt-1 uppercase break-words">Para: <span className="font-bold text-emerald-600">{book.returnedBy || '---'}</span></p>
                                                                 </div>
                                                             ) : (
                                                                 <div className="p-2.5 bg-gray-50/50 rounded-xl border border-gray-100 flex items-center justify-center border-dashed">
@@ -2079,11 +2104,11 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             </div>
                         </div>
 
-                        <div className="pt-4 flex justify-end gap-3">
+                        <div className="pt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
                             {isAdmin && (
                                 <button
                                     onClick={() => handleDeleteLoan(viewingLoan)}
-                                    className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold transition-all text-sm flex items-center gap-2"
+                                    className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-2"
                                 >
                                     <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                                     Excluir empréstimo

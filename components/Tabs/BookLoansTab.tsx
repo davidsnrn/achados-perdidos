@@ -15,6 +15,50 @@ interface Props {
     adminGlobalSetorId?: string | null;
 }
 
+// ── Datas de devolução ───────────────────────────────────────────────────────
+const parseTimestamp = (value?: string | null): number | null => {
+    if (!value) return null;
+    const time = new Date(value).getTime();
+    return Number.isNaN(time) ? null : time;
+};
+
+/**
+ * Timestamp efetivo da devolução do empréstimo.
+ * Considera a data de devolução do empréstimo, a data dos livros devolvidos e,
+ * para registros antigos sem esses campos, o timestamp da ação de devolução.
+ */
+const getLoanReturnTimestamp = (loan: BookLoan): number | null => {
+    const candidates: number[] = [];
+
+    const add = (value?: string | null) => {
+        const time = parseTimestamp(value);
+        if (time !== null) candidates.push(time);
+    };
+
+    add(loan.returnDate);
+    loan.books.forEach(book => {
+        if (book.status === 'Devolvido') add(book.returnDate);
+    });
+
+    if (candidates.length === 0 && loan.history) {
+        loan.history.forEach(entry => {
+            if (entry.action?.toLowerCase().includes('devolu')) add(entry.timestamp);
+        });
+    }
+
+    return candidates.length > 0 ? Math.max(...candidates) : null;
+};
+
+// Usado apenas para ordenação: devoluções sem data vão para o final.
+const getLoanReturnSortTime = (loan: BookLoan): number => getLoanReturnTimestamp(loan) ?? 0;
+
+const formatDate = (time: number | null): string =>
+    time !== null ? new Date(time).toLocaleDateString('pt-BR') : '—';
+
+const formatTime = (time: number | null): string =>
+    time !== null ? new Date(time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ── SelectionCheckbox ────────────────────────────────────────────────────────
 // Checkbox controlado com suporte ao estado "indeterminado" (parte dos livros marcada).
 const SelectionCheckbox: React.FC<{
@@ -81,6 +125,8 @@ const LoanRow: React.FC<LoanRowProps> = ({
     const selectedCount = activeBooks.filter(b => selectedBookIds?.has(b.id)).length;
     const allSelected = activeBooks.length > 0 && selectedCount === activeBooks.length;
     const someSelected = selectedCount > 0 && !allSelected;
+    // No histórico (empréstimos devolvidos), exibe a data/hora da devolução.
+    const displayTime = isReturned ? getLoanReturnTimestamp(loan) : parseTimestamp(loan.loanDate);
 
     return (
         <div className={`transition-colors ${isReturned ? 'bg-white' : selectedCount > 0 ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'bg-white hover:bg-gray-50/70'}`}>
@@ -126,8 +172,8 @@ const LoanRow: React.FC<LoanRowProps> = ({
 
                 {/* Date */}
                 <div className="hidden md:flex flex-col items-end text-right">
-                    <span className="text-xs text-gray-600 font-medium">{new Date(loan.loanDate).toLocaleDateString('pt-BR')}</span>
-                    <span className="text-[10px] text-gray-400">{new Date(loan.loanDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="text-xs text-gray-600 font-medium">{formatDate(displayTime)}</span>
+                    <span className="text-[10px] text-gray-400">{formatTime(displayTime)}</span>
                 </div>
 
                 {/* Book count badge */}
@@ -261,10 +307,14 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
     const first = loans[0];
     const totalBooks = loans.reduce((acc, l) => acc + l.books.length, 0);
     const allReturned = loans.every(l => l.status === BookLoanStatus.RETURNED);
-    const dates = loans.map(l => new Date(l.loanDate));
-    const latest = new Date(Math.max(...dates.map(d => d.getTime())));
-    const earliest = new Date(Math.min(...dates.map(d => d.getTime())));
-    const sameDay = latest.toDateString() === earliest.toDateString();
+    const returnTimes = loans
+        .map(l => getLoanReturnTimestamp(l))
+        .filter((t): t is number => t !== null);
+    const latestTime = returnTimes.length > 0 ? Math.max(...returnTimes) : null;
+    const earliestTime = returnTimes.length > 0 ? Math.min(...returnTimes) : null;
+    const latest = latestTime !== null ? new Date(latestTime) : null;
+    const earliest = earliestTime !== null ? new Date(earliestTime) : null;
+    const sameDay = !!latest && !!earliest && latest.toDateString() === earliest.toDateString();
 
     return (
         <div className="transition-colors">
@@ -296,14 +346,16 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                     <p className="text-[10px] text-gray-400 font-bold uppercase">{first.personMatricula || 'Matrícula não informada'}</p>
                 </div>
 
-                {/* Date range */}
+                {/* Date range (devoluções) */}
                 <div className="hidden md:flex flex-col items-end text-right">
                     <span className="text-xs text-gray-600 font-medium">
-                        {sameDay
-                            ? latest.toLocaleDateString('pt-BR')
-                            : `${earliest.toLocaleDateString('pt-BR')} – ${latest.toLocaleDateString('pt-BR')}`}
+                        {latest && earliest
+                            ? sameDay
+                                ? latest.toLocaleDateString('pt-BR')
+                                : `${earliest.toLocaleDateString('pt-BR')} – ${latest.toLocaleDateString('pt-BR')}`
+                            : '—'}
                     </span>
-                    {sameDay && (
+                    {latest && (
                         <span className="text-[10px] text-gray-400">{latest.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
                     )}
                 </div>
@@ -736,10 +788,14 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
             group.push(loan);
             map.set(key, group);
         });
-        // Sort each group by date descending
-        map.forEach(group => group.sort((a, b) => new Date(b.loanDate).getTime() - new Date(a.loanDate).getTime()));
-        // Sort groups by most recent loan descending
+        // Ordena cada grupo pela devolução mais recente
+        map.forEach(group => group.sort((a, b) =>
+            getLoanReturnSortTime(b) - getLoanReturnSortTime(a) ||
+            new Date(b.loanDate).getTime() - new Date(a.loanDate).getTime()
+        ));
+        // Ordena os grupos pela devolução mais recente
         return Array.from(map.values()).sort((a, b) =>
+            getLoanReturnSortTime(b[0]) - getLoanReturnSortTime(a[0]) ||
             new Date(b[0].loanDate).getTime() - new Date(a[0].loanDate).getTime()
         );
     }, [historicalLoans]);
@@ -1218,7 +1274,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             <span className="w-6" />
                             <span className="w-5" />
                             <span>Aluno</span>
-                            <span className="hidden md:block text-right">Data</span>
+                            <span className="hidden md:block text-right">{activeSubTab === 'history' ? 'Devolução' : 'Data'}</span>
                             <span className="text-center">Livros</span>
                             <span className="hidden lg:block text-right">Operador</span>
                             <span className="hidden lg:block">Setor</span>

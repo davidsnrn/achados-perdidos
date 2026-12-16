@@ -44,10 +44,6 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
     const [formMaterialName, setFormMaterialName] = useState('');
     const [batchMaterialText, setBatchMaterialText] = useState('');
     const [materialFormMode, setMaterialFormMode] = useState<'single' | 'batch'>('single');
-    const [showSuccessModal, setShowSuccessModal] = useState(false);
-    const [generatedCode, setGeneratedCode] = useState('');
-    const [lastRegisteredCount, setLastRegisteredCount] = useState(0);
-    const [copiedCode, setCopiedCode] = useState(false);
 
     // Loan form
     const [showLoanForm, setShowLoanForm] = useState(false);
@@ -502,11 +498,7 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
                 await onUpdate();
                 setShowMaterialForm(false);
 
-                if (!editingMaterial) {
-                    setGeneratedCode(code);
-                    setLastRegisteredCount(1);
-                    setShowSuccessModal(true);
-                } else {
+                if (editingMaterial) {
                     alert('Material atualizado!');
                 }
             } catch (error: any) {
@@ -522,7 +514,6 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
             }
 
             const newMaterials: Material[] = [];
-            const startNum = nextNum;
 
             lines.forEach(name => {
                 const code = `${prefix}-${nextNum.toString().padStart(3, '0')}`;
@@ -537,17 +528,11 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
                 nextNum++;
             });
 
-            const startCode = `${prefix}-${startNum.toString().padStart(3, '0')}`;
-            const endCode = `${prefix}-${(nextNum - 1).toString().padStart(3, '0')}`;
-
             try {
                 await StorageService.saveMaterialsBulk(newMaterials);
                 await onUpdate();
                 setShowMaterialForm(false);
                 setBatchMaterialText('');
-                setLastRegisteredCount(newMaterials.length);
-                setGeneratedCode(newMaterials.length === 1 ? startCode : `${startCode} ... ${endCode}`);
-                setShowSuccessModal(true);
             } catch (error: any) {
                 console.error('Erro ao salvar materiais em lote:', error);
                 alert(`Erro ao salvar materiais em lote: ${error.message || 'Verifique a conexão com o banco de dados.'}`);
@@ -978,16 +963,6 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
     };
 
     const isAdminOrAdvanced = user.level === 'Administrador' || user.level === 'Avançado';
-
-    const copyToClipboard = async () => {
-        try {
-            await navigator.clipboard.writeText(generatedCode);
-            setCopiedCode(true);
-            setTimeout(() => setCopiedCode(false), 2000);
-        } catch (error) {
-            alert('Erro ao copiar código.');
-        }
-    };
 
     return (
         <div className="space-y-6">
@@ -1837,24 +1812,6 @@ export const MaterialManagementTab: React.FC<Props> = ({ materials = [], loans =
                         <button type="submit" className="flex-[2] py-3 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700">Cadastrar</button>
                     </div>
                 </form>
-            </Modal>
-
-            {/* Success Modal */}
-            <Modal isOpen={showSuccessModal} onClose={() => setShowSuccessModal(false)} title={lastRegisteredCount > 1 ? `${lastRegisteredCount} Materiais Cadastrados!` : 'Material Cadastrado!'}>
-                <div className="space-y-6">
-                    <div className="bg-indigo-50 border-2 border-indigo-300 rounded-xl p-6 text-center">
-                        <p className="text-sm text-indigo-700 font-medium mb-2">{lastRegisteredCount > 1 ? 'INTERVALO DE CÓDIGOS' : 'CÓDIGO DE RASTREAMENTO'}</p>
-                        <div className="bg-white border-2 border-indigo-400 rounded-lg p-4 mb-4">
-                            <p className="text-4xl font-black font-mono text-indigo-900">{stripPrefix(generatedCode)}</p>
-                        </div>
-                        <button
-                            onClick={copyToClipboard}
-                            className={`w-full py-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-all ${copiedCode ? 'bg-green-600 text-white' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}
-                        >
-                            {copiedCode ? <><CheckCircle size={20} /> Copiado!</> : <><Copy size={20} /> Copiar Código</>}
-                        </button>
-                    </div>
-                </div>
             </Modal>
 
             {/* Loan Form Modal */}

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Material } from '../../types-materiais';
 import { StorageService } from '../../services/storage';
-import { Search, Plus, Edit2, Trash2, Hash, AlertTriangle, Copy, CheckCircle } from 'lucide-react';
+import { Search, Plus, Edit2, Trash2, Hash, AlertTriangle } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { matchesMultiSearch } from '../../utils/text';
 
@@ -16,11 +16,6 @@ export const MaterialsTab: React.FC<Props> = ({ materials, onUpdate }) => {
     const [editingMaterial, setEditingMaterial] = useState<Material | null>(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [materialToDelete, setMaterialToDelete] = useState<Material | null>(null);
-
-    // Success modal state
-    const [showSuccessModal, setShowSuccessModal] = useState(false);
-    const [generatedCode, setGeneratedCode] = useState('');
-    const [copiedCode, setCopiedCode] = useState(false);
 
     // Form state
     const [formName, setFormName] = useState('');
@@ -67,26 +62,12 @@ export const MaterialsTab: React.FC<Props> = ({ materials, onUpdate }) => {
             await onUpdate();
             setShowForm(false);
 
-            if (!editingMaterial) {
-                // Show success modal with generated code for new materials
-                setGeneratedCode(code);
-                setShowSuccessModal(true);
-            } else {
+            if (editingMaterial) {
                 alert('Material atualizado!');
             }
         } catch (error: any) {
             console.error('Erro ao salvar material:', error);
             alert(`Erro ao salvar material: ${error.message || 'Verifique a conexão com o banco de dados.'}`);
-        }
-    };
-
-    const copyToClipboard = async () => {
-        try {
-            await navigator.clipboard.writeText(generatedCode);
-            setCopiedCode(true);
-            setTimeout(() => setCopiedCode(false), 2000);
-        } catch (error) {
-            alert('Erro ao copiar código.');
         }
     };
 
@@ -208,58 +189,6 @@ export const MaterialsTab: React.FC<Props> = ({ materials, onUpdate }) => {
                         </button>
                     </div>
                 </form>
-            </Modal>
-
-            {/* Success Modal with Code */}
-            <Modal isOpen={showSuccessModal} onClose={() => setShowSuccessModal(false)} title="Material Cadastrado com Sucesso!">
-                <div className="space-y-6">
-                    <div className="bg-green-50 border-l-4 border-green-500 p-4 rounded-lg">
-                        <div className="flex items-start gap-3">
-                            <CheckCircle className="text-green-600 flex-shrink-0" size={24} />
-                            <div>
-                                <h3 className="font-bold text-green-900">Material cadastrado!</h3>
-                                <p className="text-sm text-green-700 mt-1">
-                                    Cole o código abaixo no produto físico para rastreamento.
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="bg-indigo-50 border-2 border-indigo-300 rounded-xl p-6 text-center">
-                        <p className="text-sm text-indigo-700 font-medium mb-2">CÓDIGO DE RASTREAMENTO</p>
-                        <div className="bg-white border-2 border-indigo-400 rounded-lg p-4 mb-4">
-                            <Hash size={32} className="text-indigo-600 mx-auto mb-2" />
-                            <p className="text-4xl font-black font-mono text-indigo-900">{generatedCode}</p>
-                        </div>
-
-                        <button
-                            onClick={copyToClipboard}
-                            className={`w-full py-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-all ${copiedCode
-                                ? 'bg-green-600 text-white'
-                                : 'bg-indigo-600 text-white hover:bg-indigo-700'
-                                }`}
-                        >
-                            {copiedCode ? (
-                                <>
-                                    <CheckCircle size={20} /> Código Copiado!
-                                </>
-                            ) : (
-                                <>
-                                    <Copy size={20} /> Copiar Código
-                                </>
-                            )}
-                        </button>
-                    </div>
-
-                    <div className="flex justify-end pt-4 border-t">
-                        <button
-                            onClick={() => setShowSuccessModal(false)}
-                            className="px-6 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 font-medium"
-                        >
-                            Fechar
-                        </button>
-                    </div>
-                </div>
             </Modal>
 
             {/* Delete Confirmation Modal */}

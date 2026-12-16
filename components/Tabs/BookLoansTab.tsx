@@ -438,6 +438,17 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [selectedBookKeys, setSelectedBookKeys] = useState<Set<string>>(new Set());
     const [showBatchReturnModal, setShowBatchReturnModal] = useState(false);
     const [isBatchReturning, setIsBatchReturning] = useState(false);
+    const batchReturnLockRef = React.useRef(false);
+    // Fluxo do modal de devolução em lote: confirmação → processamento com progresso → resultado.
+    const [batchPhase, setBatchPhase] = useState<'confirm' | 'processing' | 'done' | 'error'>('confirm');
+    const [batchItems, setBatchItems] = useState<{ loan: BookLoan; bookIds: string[] }[]>([]);
+    const [batchLoanStatus, setBatchLoanStatus] = useState<Record<string, 'pending' | 'saving' | 'done' | 'error'>>({});
+    const [batchIsRefreshing, setBatchIsRefreshing] = useState(false);
+    const [batchSummary, setBatchSummary] = useState<{
+        books: number;
+        people: number;
+        failed: { loanId: string; personName: string; message: string }[];
+    } | null>(null);
     const [search, setSearch] = useState('');
     const [returnSearch, setReturnSearch] = useState('');
     const [personTypeFilter, setPersonTypeFilter] = useState<'ALL' | 'STUDENT' | 'SERVER'>('ALL');
@@ -1077,28 +1088,73 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
     const clearBatchSelection = () => setSelectedBookKeys(new Set());
 
+    // Progresso da devolução em lote (derivado dos status por empréstimo).
+    const batchAttemptedCount = batchItems.reduce((count, { loan }) => {
+        const status = batchLoanStatus[loan.id];
+        return count + (status === 'done' || status === 'error' ? 1 : 0);
+    }, 0);
+    const batchPercent = batchItems.length > 0 ? Math.round((batchAttemptedCount / batchItems.length) * 100) : 0;
+    const batchSavingPerson = batchItems.find(({ loan }) => batchLoanStatus[loan.id] === 'saving')?.loan.personName;
+
+    const openBatchReturnModal = () => {
+        if (isBatchReturning) return;
+        setBatchPhase('confirm');
+        setBatchItems([]);
+        setBatchLoanStatus({});
+        setBatchIsRefreshing(false);
+        setBatchSummary(null);
+        setShowBatchReturnModal(true);
+    };
+
+    const closeBatchReturnModal = () => {
+        if (isBatchReturning) return;
+        setShowBatchReturnModal(false);
+        setBatchPhase('confirm');
+        setBatchItems([]);
+        setBatchLoanStatus({});
+        setBatchIsRefreshing(false);
+        setBatchSummary(null);
+    };
+
     const handleBatchReturn = async () => {
-        if (selectedLoansForReturn.length === 0 || isBatchReturning) return;
+        if (selectedLoansForReturn.length === 0 || isBatchReturning || batchReturnLockRef.current) return;
+        batchReturnLockRef.current = true;
+
+        // Snapshot da seleção no momento da confirmação — a lista continua visível mesmo
+        // depois que os itens devolvidos saem da seleção.
+        const items = selectedLoansForReturn.map(({ loan, bookIds }) => ({ loan, bookIds }));
+        const initialStatuses: Record<string, 'pending' | 'saving' | 'done' | 'error'> = {};
+        items.forEach(({ loan }) => { initialStatuses[loan.id] = 'pending'; });
 
         setIsBatchReturning(true);
-        try {
-            const now = new Date().toISOString();
-            let totalReturned = 0;
-            let peopleAffected = 0;
+        setBatchPhase('processing');
+        setBatchItems(items);
+        setBatchLoanStatus(initialStatuses);
+        setBatchIsRefreshing(false);
+        setBatchSummary(null);
 
-            for (const { loan, bookIds } of selectedLoansForReturn) {
-                const idSet = new Set(bookIds);
-                const updatedBooks = loan.books.map(book =>
-                    idSet.has(book.id)
-                        ? { ...book, status: 'Devolvido' as const, returnDate: now, returnedBy: user.name }
-                        : book
-                );
-                const allReturned = updatedBooks.every(book => book.status === 'Devolvido');
-                const returnedTitles = loan.books
-                    .filter(book => idSet.has(book.id))
-                    .map(book => `${book.title} (#${book.code || 'S/C'})`)
-                    .join(', ');
+        const now = new Date().toISOString();
+        let totalReturned = 0;
+        let peopleReturned = 0;
+        const succeededKeys = new Set<string>();
+        const failed: { loanId: string; personName: string; message: string }[] = [];
 
+        for (const { loan, bookIds } of items) {
+            setBatchLoanStatus(prev => ({ ...prev, [loan.id]: 'saving' }));
+
+            const idSet = new Set(bookIds);
+            const updatedBooks = loan.books.map(book =>
+                idSet.has(book.id)
+                    ? { ...book, status: 'Devolvido' as const, returnDate: now, returnedBy: user.name }
+                    : book
+            );
+            const allReturned = updatedBooks.every(book => book.status === 'Devolvido');
+            const returnedTitles = loan.books
+                .filter(book => idSet.has(book.id))
+                .map(book => `${book.title} (#${book.code || 'S/C'})`)
+                .join(', ');
+
+            try {
                 await StorageService.saveBookLoan({
                     ...loan,
                     books: updatedBooks,
@@ -1115,19 +1171,43 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 });
 
                 totalReturned += bookIds.length;
-                peopleAffected++;
+                peopleReturned++;
+                bookIds.forEach(bookId => succeededKeys.add(bookSelectionKey(loan.id, bookId)));
+                setBatchLoanStatus(prev => ({ ...prev, [loan.id]: 'done' }));
+            } catch (error) {
+                console.error('Erro ao devolver empréstimo em lote:', loan.personName, error);
+                failed.push({
+                    loanId: loan.id,
+                    personName: loan.personName,
+                    message: (error instanceof Error && error.message) || 'Erro desconhecido',
+                });
+                setBatchLoanStatus(prev => ({ ...prev, [loan.id]: 'error' }));
             }
-
-            setSelectedBookKeys(new Set());
-            setShowBatchReturnModal(false);
-            await Promise.resolve(onUpdate());
-            alert(`${totalReturned} livro(s) devolvido(s) com sucesso para ${peopleAffected} pessoa(s)!`);
-        } catch (error) {
-            console.error('Erro ao processar devolução em lote:', error);
-            alert('Erro ao processar devolução em lote. Tente novamente.');
-        } finally {
-            setIsBatchReturning(false);
         }
+
+        // Só remove da seleção o que foi realmente devolvido; o que falhou continua marcado para nova tentativa.
+        if (succeededKeys.size > 0) {
+            setSelectedBookKeys(prev => {
+                const next = new Set(prev);
+                succeededKeys.forEach(key => next.delete(key));
+                return next;
+            });
+        }
+
+        // Atualiza os dados da tela antes de mostrar o resultado.
+        setBatchIsRefreshing(true);
+        try {
+            await Promise.resolve(onUpdate());
+        } catch (error) {
+            console.error('Erro ao atualizar lista após devolução em lote:', error);
+        } finally {
+            setBatchIsRefreshing(false);
+        }
+
+        setBatchSummary({ books: totalReturned, people: peopleReturned, failed });
+        setBatchPhase(failed.length > 0 ? 'error' : 'done');
+        setIsBatchReturning(false);
+        batchReturnLockRef.current = false;
     };
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -1272,7 +1352,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </button>
                         <button
                             type="button"
-                            onClick={() => setShowBatchReturnModal(true)}
+                            onClick={openBatchReturnModal}
                             className="px-4 py-2 rounded-lg bg-white text-emerald-700 hover:bg-emerald-50 text-xs font-black shadow-sm transition-all flex items-center justify-center gap-2 active:scale-[0.98]"
                         >
                             <Undo2 size={16} /> Devolver em lote ({selectedBookCount})
@@ -1875,74 +1955,231 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 )}
             </Modal>
 
-            {/* Batch Return Confirmation Modal */}
+            {/* Batch Return Modal: confirmação → processamento com progresso → resultado */}
             <Modal
                 isOpen={showBatchReturnModal}
-                onClose={() => {
-                    if (!isBatchReturning) setShowBatchReturnModal(false);
-                }}
-                title="Confirmar Devolução em Lote"
+                onClose={closeBatchReturnModal}
+                title={
+                    batchPhase === 'processing'
+                        ? 'Devolvendo em Lote…'
+                        : batchPhase === 'done' || batchPhase === 'error'
+                            ? 'Resultado da Devolução em Lote'
+                            : 'Confirmar Devolução em Lote'
+                }
             >
-                <div className="space-y-5">
-                    <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4">
-                        <p className="text-sm font-bold text-emerald-800">
-                            Você está devolvendo {selectedBookCount} livro(s) de {selectedLoansForReturn.length} pessoa(s).
-                        </p>
-                        <p className="text-xs text-emerald-600 mt-1">
-                            Confira a lista abaixo antes de confirmar. Esta ação não pode ser desfeita.
-                        </p>
-                    </div>
+                {batchPhase === 'confirm' && (
+                    <div className="space-y-5">
+                        <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4">
+                            <p className="text-sm font-bold text-emerald-800">
+                                Você está devolvendo {selectedBookCount} livro(s) de {selectedLoansForReturn.length} pessoa(s).
+                            </p>
+                            <p className="text-xs text-emerald-600 mt-1">
+                                Confira a lista abaixo antes de confirmar. Esta ação não pode ser desfeita.
+                            </p>
+                        </div>
 
-                    <div className="space-y-2 max-h-[45vh] overflow-y-auto pr-1 custom-scrollbar">
-                        {selectedLoansForReturn.map(({ loan, bookIds }) => (
-                            <div key={loan.id} className="border border-gray-100 rounded-xl overflow-hidden">
-                                <div className="flex items-start sm:items-center justify-between gap-3 px-3 py-2 bg-gray-50">
-                                    <div className="min-w-0">
-                                        <p className="text-sm font-bold text-gray-800 break-words leading-snug">{loan.personName}</p>
-                                        <p className="text-[10px] text-gray-400 font-bold uppercase break-words">
-                                            {loan.personMatricula || 'Matrícula não informada'}
-                                        </p>
+                        <div className="space-y-2 max-h-[45vh] overflow-y-auto pr-1 custom-scrollbar">
+                            {selectedLoansForReturn.map(({ loan, bookIds }) => (
+                                <div key={loan.id} className="border border-gray-100 rounded-xl overflow-hidden">
+                                    <div className="flex items-start sm:items-center justify-between gap-3 px-3 py-2 bg-gray-50">
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-bold text-gray-800 break-words leading-snug">{loan.personName}</p>
+                                            <p className="text-[10px] text-gray-400 font-bold uppercase break-words">
+                                                {loan.personMatricula || 'Matrícula não informada'}
+                                            </p>
+                                        </div>
+                                        <span className="shrink-0 text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                            {bookIds.length} livro(s)
+                                        </span>
                                     </div>
-                                    <span className="shrink-0 text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                                        {bookIds.length} livro(s)
-                                    </span>
+                                    <ul className="px-3 py-2 space-y-1">
+                                        {loan.books.filter(b => bookIds.includes(b.id)).map(book => (
+                                            <li key={book.id} className="flex items-start gap-2 text-xs text-gray-600">
+                                                <BookIcon size={12} className="text-emerald-500 shrink-0 mt-0.5" />
+                                                <span className="min-w-0 flex-1 break-words leading-snug">{book.title}</span>
+                                                <span className="text-[10px] text-gray-400 shrink-0">#{book.code || 'S/C'}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
                                 </div>
-                                <ul className="px-3 py-2 space-y-1">
-                                    {loan.books.filter(b => bookIds.includes(b.id)).map(book => (
-                                        <li key={book.id} className="flex items-start gap-2 text-xs text-gray-600">
-                                            <BookIcon size={12} className="text-emerald-500 shrink-0 mt-0.5" />
-                                            <span className="min-w-0 flex-1 break-words leading-snug">{book.title}</span>
-                                            <span className="text-[10px] text-gray-400 shrink-0">#{book.code || 'S/C'}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        ))}
-                    </div>
+                            ))}
+                        </div>
 
-                    <div className="pt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 border-t">
-                        <button
-                            type="button"
-                            onClick={() => setShowBatchReturnModal(false)}
-                            disabled={isBatchReturning}
-                            className="px-5 py-2.5 sm:py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50 border border-gray-200 sm:border-0"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleBatchReturn}
-                            disabled={isBatchReturning || selectedBookCount === 0}
-                            className="px-6 py-2.5 sm:py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
-                        >
-                            {isBatchReturning ? (
-                                <><Loader2 className="animate-spin" size={18} /> Devolvendo...</>
-                            ) : (
-                                <><Undo2 size={18} /> Confirmar devolução ({selectedBookCount})</>
-                            )}
-                        </button>
+                        <div className="pt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3 border-t">
+                            <button
+                                type="button"
+                                onClick={closeBatchReturnModal}
+                                disabled={isBatchReturning}
+                                className="px-5 py-2.5 sm:py-2 text-gray-500 font-bold text-[11px] uppercase tracking-wider hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50 border border-gray-200 sm:border-0"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleBatchReturn}
+                                disabled={isBatchReturning || selectedBookCount === 0}
+                                className="px-6 py-2.5 sm:py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center justify-center gap-2 disabled:opacity-50 transition-colors"
+                            >
+                                {isBatchReturning ? (
+                                    <><Loader2 className="animate-spin" size={18} /> Devolvendo...</>
+                                ) : (
+                                    <><Undo2 size={18} /> Confirmar devolução ({selectedBookCount})</>
+                                )}
+                            </button>
+                        </div>
                     </div>
-                </div>
+                )}
+
+                {batchPhase === 'processing' && (
+                    <div className="space-y-5" role="status" aria-live="polite">
+                        <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="text-sm font-bold text-emerald-800 flex items-center gap-2 min-w-0">
+                                    <Loader2 className="animate-spin shrink-0" size={16} />
+                                    <span className="break-words">
+                                        {batchIsRefreshing
+                                            ? 'Atualizando a lista de empréstimos…'
+                                            : batchSavingPerson
+                                                ? `Registrando devolução de ${batchSavingPerson}…`
+                                                : 'Registrando devolução…'}
+                                    </span>
+                                </p>
+                                <span className="shrink-0 text-xs font-black text-emerald-700">
+                                    {batchAttemptedCount} de {batchItems.length}
+                                </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-emerald-100 overflow-hidden">
+                                <div
+                                    className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                                    style={{ width: `${batchPercent}%` }}
+                                />
+                            </div>
+                            <p className="text-[11px] text-emerald-700/80 font-medium">
+                                {batchPercent}% concluído — aguarde, não feche esta janela.
+                            </p>
+                        </div>
+
+                        <div className="space-y-2 max-h-[45vh] overflow-y-auto pr-1 custom-scrollbar">
+                            {batchItems.map(({ loan, bookIds }) => {
+                                const status = batchLoanStatus[loan.id] || 'pending';
+                                return (
+                                    <div
+                                        key={loan.id}
+                                        className={`border rounded-xl overflow-hidden transition-colors ${status === 'error'
+                                            ? 'border-red-200'
+                                            : status === 'done'
+                                                ? 'border-emerald-200'
+                                                : status === 'saving'
+                                                    ? 'border-emerald-300'
+                                                    : 'border-gray-100'
+                                            }`}
+                                    >
+                                        <div className="flex items-start sm:items-center justify-between gap-3 px-3 py-2 bg-gray-50">
+                                            <div className="min-w-0">
+                                                <p className="text-sm font-bold text-gray-800 break-words leading-snug">{loan.personName}</p>
+                                                <p className="text-[10px] text-gray-400 font-bold uppercase break-words">
+                                                    {loan.personMatricula || 'Matrícula não informada'}
+                                                </p>
+                                            </div>
+                                            {status === 'pending' && (
+                                                <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
+                                                    <Clock size={11} /> Na fila
+                                                </span>
+                                            )}
+                                            {status === 'saving' && (
+                                                <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                                    <Loader2 className="animate-spin" size={11} /> Registrando...
+                                                </span>
+                                            )}
+                                            {status === 'done' && (
+                                                <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                                    <CheckCircle size={11} /> Devolvido
+                                                </span>
+                                            )}
+                                            {status === 'error' && (
+                                                <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-black text-red-700 bg-red-100 px-2 py-0.5 rounded-full">
+                                                    <X size={11} /> Falhou
+                                                </span>
+                                            )}
+                                        </div>
+                                        <ul className="px-3 py-2 space-y-1">
+                                            {loan.books.filter(b => bookIds.includes(b.id)).map(book => (
+                                                <li key={book.id} className="flex items-start gap-2 text-xs text-gray-600">
+                                                    <BookIcon size={12} className={`shrink-0 mt-0.5 ${status === 'done' ? 'text-emerald-500' : status === 'error' ? 'text-red-400' : 'text-gray-300'}`} />
+                                                    <span className="min-w-0 flex-1 break-words leading-snug">{book.title}</span>
+                                                    <span className="text-[10px] text-gray-400 shrink-0">#{book.code || 'S/C'}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <p className="text-[11px] text-gray-400 px-1">
+                            Cada pessoa é confirmada individualmente na lista acima. Os itens já devolvidos saem da seleção; os que falharem continuam marcados.
+                        </p>
+                    </div>
+                )}
+
+                {(batchPhase === 'done' || batchPhase === 'error') && batchSummary && (
+                    <div className="space-y-5">
+                        {batchPhase === 'done' ? (
+                            <div className="flex flex-col items-center text-center gap-2 bg-emerald-50 border border-emerald-100 rounded-xl p-6">
+                                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                                    <CheckCircle size={28} />
+                                </div>
+                                <p className="text-base font-black text-emerald-800">Devolução concluída!</p>
+                                <p className="text-sm text-emerald-700 font-medium">
+                                    {batchSummary.books} livro(s) devolvido(s) para {batchSummary.people} pessoa(s).
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                <div className="flex flex-col items-center text-center gap-2 bg-red-50 border border-red-100 rounded-xl p-5">
+                                    <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center">
+                                        <X size={28} />
+                                    </div>
+                                    <p className="text-base font-black text-red-800">
+                                        {batchSummary.people === 0
+                                            ? 'Nenhuma devolução registrada'
+                                            : 'Devolução parcialmente concluída'}
+                                    </p>
+                                    <p className="text-sm text-red-700 font-medium">
+                                        {batchSummary.books} livro(s) devolvido(s) para {batchSummary.people} pessoa(s).
+                                        {batchSummary.people > 0 && ' Algumas pessoas não puderam ser devolvidas.'}
+                                    </p>
+                                </div>
+                                <div className="border border-red-100 rounded-xl overflow-hidden">
+                                    <p className="px-3 py-2 bg-red-50 text-[10px] font-black uppercase tracking-wider text-red-600">
+                                        Falharam — continuam marcadas para nova tentativa
+                                    </p>
+                                    <ul className="divide-y divide-red-50">
+                                        {batchSummary.failed.map(item => (
+                                            <li key={item.loanId} className="px-3 py-2 text-xs text-gray-600 flex items-start gap-2">
+                                                <X size={12} className="text-red-500 shrink-0 mt-0.5" />
+                                                <div className="min-w-0">
+                                                    <p className="font-bold text-gray-800 break-words">{item.personName}</p>
+                                                    <p className="text-[11px] text-red-500 break-words">{item.message}</p>
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="pt-4 flex justify-end border-t">
+                            <button
+                                type="button"
+                                onClick={closeBatchReturnModal}
+                                className="px-6 py-2.5 sm:py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 font-bold flex items-center justify-center gap-2 transition-colors"
+                            >
+                                <CheckCircle size={18} /> Concluir
+                            </button>
+                        </div>
+                    </div>
+                )}
             </Modal>
 
             {/* Loan Detail Modal */}

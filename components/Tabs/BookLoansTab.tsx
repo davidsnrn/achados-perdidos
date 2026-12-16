@@ -57,6 +57,9 @@ const formatDate = (time: number | null): string =>
 
 const formatTime = (time: number | null): string =>
     time !== null ? new Date(time).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—';
+
+/** Chave composta para identificar um livro dentro de um empréstimo. */
+const bookDeleteKey = (loanId: string, bookId: string) => `${loanId}::${bookId}`;
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── SelectionCheckbox ────────────────────────────────────────────────────────
@@ -97,6 +100,10 @@ interface LoanRowProps {
     canDelete?: boolean;
     /** Permite excluir também livros já devolvidos (apenas Administrador). */
     canDeleteReturned?: boolean;
+    /** Exibe estado "Excluindo..." enquanto o empréstimo está sendo excluído. */
+    isDeletingLoan?: boolean;
+    /** Chaves (`loanId::bookId`) de livros com exclusão em andamento. */
+    deletingBookKeys?: Set<string>;
     setores: Setor[];
     /** Quando definido, exibe checkboxes para selecionar o empréstimo/livros para devolução em lote. */
     selectable?: boolean;
@@ -114,6 +121,8 @@ const LoanRow: React.FC<LoanRowProps> = ({
     onDeleteBook,
     canDelete,
     canDeleteReturned = false,
+    isDeletingLoan = false,
+    deletingBookKeys,
     setores,
     selectable = false,
     selectedBookIds,
@@ -130,13 +139,19 @@ const LoanRow: React.FC<LoanRowProps> = ({
     const someSelected = selectedCount > 0 && !allSelected;
     // No histórico (empréstimos devolvidos), exibe a data/hora da devolução.
     const displayTime = isReturned ? getLoanReturnTimestamp(loan) : parseTimestamp(loan.loanDate);
+    const loanBookDeletePrefix = `${loan.id}::`;
+    const isDeletingAnyBook = !!deletingBookKeys && Array.from(deletingBookKeys).some(key => key.startsWith(loanBookDeletePrefix));
 
     return (
-        <div className={`transition-colors ${isReturned ? 'bg-white' : selectedCount > 0 ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'bg-white hover:bg-gray-50/70'}`}>
+        <div className={`relative transition-colors ${isReturned ? 'bg-white' : selectedCount > 0 ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'bg-white hover:bg-gray-50/70'}`}>
             {/* Main Row */}
             <div
-                className={`grid grid-cols-[18px_16px_minmax(0,1fr)_auto] gap-x-2 gap-y-2 items-center px-3 py-3 md:grid-cols-[24px_32px_1fr_80px_60px_184px] md:gap-x-3 md:gap-y-0 md:px-4 lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_184px] cursor-pointer ${selectedCount > 0 ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}
-                onClick={() => setExpanded(prev => !prev)}
+                aria-busy={isDeletingLoan}
+                className={`grid grid-cols-[18px_16px_minmax(0,1fr)_auto] gap-x-2 gap-y-2 items-center px-3 py-3 md:grid-cols-[24px_32px_1fr_80px_60px_184px] md:gap-x-3 md:gap-y-0 md:px-4 lg:grid-cols-[24px_32px_1fr_80px_60px_100px_100px_184px] ${isDeletingLoan ? 'bg-red-50/30 cursor-wait' : `cursor-pointer ${selectedCount > 0 ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`}`}
+                onClick={() => {
+                    if (isDeletingLoan) return;
+                    setExpanded(prev => !prev);
+                }}
             >
                 {/* Selection checkbox */}
                 <div className="flex items-center justify-center">
@@ -211,32 +226,46 @@ const LoanRow: React.FC<LoanRowProps> = ({
                     className="col-span-4 flex items-center justify-end gap-1.5 md:col-span-1 md:col-start-6 md:row-start-1 md:gap-2 lg:col-start-8"
                     onClick={e => e.stopPropagation()}
                 >
-                    {!isReturned && (
-                        <button
-                            type="button"
-                            onClick={onReturn}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg text-xs font-bold transition-all shadow-sm whitespace-nowrap"
+                    {isDeletingLoan ? (
+                        <span
+                            role="status"
+                            aria-live="polite"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-100 text-xs font-bold whitespace-nowrap"
                         >
-                            <Undo2 size={13} /> Devolver
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={onViewDetail}
-                        className="p-2 md:p-1.5 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-lg transition-colors"
-                        title="Ver detalhes completos"
-                    >
-                        <FileText size={16} />
-                    </button>
-                    {canDelete && onDelete && (
-                        <button
-                            type="button"
-                            onClick={onDelete}
-                            className="p-2 md:p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Excluir empréstimo"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                        </button>
+                            <Loader2 className="animate-spin shrink-0" size={14} /> Excluindo...
+                        </span>
+                    ) : (
+                        <>
+                            {!isReturned && (
+                                <button
+                                    type="button"
+                                    onClick={onReturn}
+                                    disabled={isDeletingAnyBook}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg text-xs font-bold transition-all shadow-sm whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                    <Undo2 size={13} /> Devolver
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={onViewDetail}
+                                className="p-2 md:p-1.5 text-gray-400 hover:text-ifrn-green hover:bg-gray-100 rounded-lg transition-colors"
+                                title="Ver detalhes completos"
+                            >
+                                <FileText size={16} />
+                            </button>
+                            {canDelete && onDelete && (
+                                <button
+                                    type="button"
+                                    onClick={onDelete}
+                                    disabled={isDeletingAnyBook}
+                                    className="p-2 md:p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                                    title={isDeletingAnyBook ? 'Aguarde a exclusão do livro em andamento' : 'Excluir empréstimo'}
+                                >
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                                </button>
+                            )}
+                        </>
                     )}
                 </div>
             </div>
@@ -260,11 +289,14 @@ const LoanRow: React.FC<LoanRowProps> = ({
                             const isMP = book.code?.endsWith('MP');
                             const isBookReturned = book.status === 'Devolvido';
                             const isBookSelected = !!selectedBookIds?.has(book.id);
+                            const isDeletingBook = !!deletingBookKeys?.has(bookDeleteKey(loan.id, book.id));
+                            const isAnotherBookDeleting = isDeletingAnyBook && !isDeletingBook;
                             return (
                                 <div
                                     key={book.id}
-                                    className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-xs
-                                        ${isBookReturned ? 'bg-emerald-50/50 border-emerald-100 opacity-80' : isBookSelected ? 'bg-emerald-50 border-emerald-300' : isMP ? 'bg-orange-50 border-orange-100' : 'bg-white border-gray-100'}`}
+                                    aria-busy={isDeletingBook}
+                                    className={`flex items-center gap-3 px-3 py-2 rounded-lg border text-xs transition-colors
+                                        ${isDeletingBook ? 'bg-red-50/70 border-red-200' : isBookReturned ? 'bg-emerald-50/50 border-emerald-100 opacity-80' : isBookSelected ? 'bg-emerald-50 border-emerald-300' : isMP ? 'bg-orange-50 border-orange-100' : 'bg-white border-gray-100'}`}
                                 >
                                     {selectable && !isBookReturned && (
                                         <SelectionCheckbox
@@ -285,14 +317,23 @@ const LoanRow: React.FC<LoanRowProps> = ({
                                         </div>
                                     </div>
                                     {isBookReturned && <CheckCircle size={14} className="text-emerald-500 shrink-0" />}
-                                    {canDelete && onDeleteBook && (canDeleteReturned || book.status !== 'Devolvido') && (
+                                    {isDeletingBook ? (
+                                        <span
+                                            role="status"
+                                            aria-live="polite"
+                                            className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 shrink-0"
+                                        >
+                                            <Loader2 className="animate-spin shrink-0" size={12} /> Excluindo...
+                                        </span>
+                                    ) : !isDeletingLoan && canDelete && onDeleteBook && (canDeleteReturned || book.status !== 'Devolvido') && (
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 onDeleteBook(book);
                                             }}
-                                            className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors shrink-0"
-                                            title="Excluir este livro do empréstimo"
+                                            disabled={isAnotherBookDeleting}
+                                            className="p-1 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            title={isAnotherBookDeleting ? 'Aguarde a exclusão do livro em andamento' : 'Excluir este livro do empréstimo'}
                                         >
                                             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                                         </button>
@@ -315,10 +356,14 @@ interface StudentLoanGroupProps {
     onDeleteBook?: (loan: BookLoan, book: BookLoan['books'][number]) => void;
     canDelete?: boolean;
     canDeleteReturned?: boolean;
+    /** IDs de empréstimos com exclusão em andamento. */
+    deletingLoanIds?: Set<string>;
+    /** Chaves (`loanId::bookId`) de livros com exclusão em andamento. */
+    deletingBookKeys?: Set<string>;
     setores: Setor[];
 }
 
-const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail, onReturn, onDelete, onDeleteBook, canDelete, canDeleteReturned = false, setores }) => {
+const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail, onReturn, onDelete, onDeleteBook, canDelete, canDeleteReturned = false, deletingLoanIds, deletingBookKeys, setores }) => {
     const [expanded, setExpanded] = useState(false);
     const first = loans[0];
     const totalBooks = loans.reduce((acc, l) => acc + l.books.length, 0);
@@ -418,6 +463,8 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                                 onDeleteBook={canDelete && onDeleteBook ? (book) => onDeleteBook(loan, book) : undefined}
                                 canDelete={canDelete}
                                 canDeleteReturned={canDeleteReturned}
+                                isDeletingLoan={deletingLoanIds?.has(loan.id) ?? false}
+                                deletingBookKeys={deletingBookKeys}
                                 setores={setores}
                             />
                         </div>
@@ -437,6 +484,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
     const [selectedLoanForReturn, setSelectedLoanForReturn] = useState<BookLoan | null>(null);
     const [returnSelectedBookIds, setReturnSelectedBookIds] = useState<Set<string>>(new Set());
     const [isLoading, setIsLoading] = useState(false);
+    // Exclusão em andamento: IDs de empréstimos e chaves (`loanId::bookId`) de livros.
+    const [deletingLoanIds, setDeletingLoanIds] = useState<Set<string>>(new Set());
+    const [deletingBookKeys, setDeletingBookKeys] = useState<Set<string>>(new Set());
+    const deleteLocksRef = React.useRef<Set<string>>(new Set());
 
     // ── Seleção para devolução em lote ───────────────────────────────────────
     // Chave composta "loanId::bookId" para saber exatamente qual exemplar foi marcado.
@@ -508,24 +559,68 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
         isAdmin || (canDeleteLoans && loan.status !== BookLoanStatus.RETURNED && loan.books.every(b => b.status !== 'Devolvido')),
         [isAdmin, canDeleteLoans]);
 
+    const isLoanDeletionBusy = useCallback((loanId: string) => {
+        for (const key of deleteLocksRef.current) {
+            if (key === `loan:${loanId}` || key.startsWith(`book:${loanId}::`)) return true;
+        }
+        return false;
+    }, []);
+
     const handleDeleteLoan = useCallback(async (loan: BookLoan) => {
+        if (isLoanDeletionBusy(loan.id)) return;
         if (!window.confirm(`Excluir permanentemente o empréstimo de ${loan.personName}?\n\nEsta ação remove o registro do histórico e não pode ser desfeita.`)) return;
+        if (isLoanDeletionBusy(loan.id)) return;
+
+        const lockKey = `loan:${loan.id}`;
+        deleteLocksRef.current.add(lockKey);
+        setDeletingLoanIds(prev => new Set(prev).add(loan.id));
+
+        let deleted = false;
         try {
             await StorageService.deleteBookLoan(loan.id);
-            setViewingLoan(prev => (prev?.id === loan.id ? null : prev));
-            onUpdate();
+            deleted = true;
         } catch (error) {
             console.error('Erro ao excluir empréstimo:', error);
             alert('Erro ao excluir empréstimo.');
         }
-    }, [onUpdate]);
+
+        if (deleted) {
+            // Só encerra o estado "Excluindo..." depois que a lista for atualizada,
+            // evitando que o registro pareça voltar por alguns instantes.
+            try {
+                await Promise.resolve(onUpdate());
+            } catch (error) {
+                console.error('Erro ao atualizar lista após excluir empréstimo:', error);
+            }
+            setViewingLoan(prev => (prev?.id === loan.id ? null : prev));
+        }
+
+        deleteLocksRef.current.delete(lockKey);
+        setDeletingLoanIds(prev => {
+            const next = new Set(prev);
+            next.delete(loan.id);
+            return next;
+        });
+    }, [onUpdate, isLoanDeletionBusy]);
 
     const handleDeleteBookFromLoan = useCallback(async (loan: BookLoan, book: BookLoan['books'][number]) => {
+        const compositeKey = bookDeleteKey(loan.id, book.id);
+        const lockKey = `book:${compositeKey}`;
+        if (isLoanDeletionBusy(loan.id)) return;
         if (!window.confirm(`Excluir permanentemente o livro "${book.title}" deste empréstimo?\n\nEsta ação não pode ser desfeita.`)) return;
-        try {
-            const remainingBooks = loan.books.filter(b => b.id !== book.id);
+        if (isLoanDeletionBusy(loan.id)) return;
 
-            if (remainingBooks.length === 0) {
+        const remainingBooks = loan.books.filter(b => b.id !== book.id);
+        const isLastBook = remainingBooks.length === 0;
+
+        deleteLocksRef.current.add(lockKey);
+        if (isLastBook) deleteLocksRef.current.add(`loan:${loan.id}`);
+        setDeletingBookKeys(prev => new Set(prev).add(compositeKey));
+        if (isLastBook) setDeletingLoanIds(prev => new Set(prev).add(loan.id));
+
+        let deleted = false;
+        try {
+            if (isLastBook) {
                 await StorageService.deleteBookLoan(loan.id);
             } else {
                 const now = new Date().toISOString();
@@ -546,18 +641,39 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                 };
                 await StorageService.saveBookLoan(updatedLoan);
             }
-
-            setViewingLoan(prev => {
-                if (prev?.id !== loan.id) return prev;
-                if (remainingBooks.length === 0) return null;
-                return { ...prev, books: remainingBooks };
-            });
-            onUpdate();
+            deleted = true;
         } catch (error) {
             console.error('Erro ao excluir livro do empréstimo:', error);
             alert('Erro ao excluir livro do empréstimo.');
         }
-    }, [onUpdate, user.name]);
+
+        if (deleted) {
+            try {
+                await Promise.resolve(onUpdate());
+            } catch (error) {
+                console.error('Erro ao atualizar lista após excluir livro:', error);
+            }
+            setViewingLoan(prev => {
+                if (prev?.id !== loan.id) return prev;
+                return isLastBook ? null : { ...prev, books: remainingBooks };
+            });
+        }
+
+        deleteLocksRef.current.delete(lockKey);
+        if (isLastBook) deleteLocksRef.current.delete(`loan:${loan.id}`);
+        setDeletingBookKeys(prev => {
+            const next = new Set(prev);
+            next.delete(compositeKey);
+            return next;
+        });
+        if (isLastBook) {
+            setDeletingLoanIds(prev => {
+                const next = new Set(prev);
+                next.delete(loan.id);
+                return next;
+            });
+        }
+    }, [onUpdate, user.name, isLoanDeletionBusy]);
 
     const handleAddBook = (book: Book) => {
         if (selectedBooks.find(b => b.id === book.id)) return;
@@ -1416,6 +1532,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             onDeleteBook={canDeleteLoans ? (book) => handleDeleteBookFromLoan(loan, book) : undefined}
                                             canDelete={canDeleteLoans}
                                             canDeleteReturned={isAdmin}
+                                            isDeletingLoan={deletingLoanIds.has(loan.id)}
+                                            deletingBookKeys={deletingBookKeys}
                                             setores={setores}
                                         />
                                     );
@@ -1434,6 +1552,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             onDeleteBook={isAdmin ? (book) => handleDeleteBookFromLoan(group[0], book) : undefined}
                                             canDelete={isAdmin}
                                             canDeleteReturned={isAdmin}
+                                            isDeletingLoan={deletingLoanIds.has(group[0].id)}
+                                            deletingBookKeys={deletingBookKeys}
                                             setores={setores}
                                           />
                                         : <StudentLoanGroup
@@ -1448,6 +1568,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             onDeleteBook={isAdmin ? handleDeleteBookFromLoan : undefined}
                                             canDelete={isAdmin}
                                             canDeleteReturned={isAdmin}
+                                            deletingLoanIds={deletingLoanIds}
+                                            deletingBookKeys={deletingBookKeys}
                                             setores={setores}
                                           />
                                 ))
@@ -2200,13 +2322,28 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
             <Modal
                 isOpen={!!viewingLoan}
                 onClose={() => {
+                    if (viewingLoan && deletingLoanIds.has(viewingLoan.id)) return;
                     setViewingLoan(null);
                     setExpandedBookIdInModal(null);
                 }}
                 title="Detalhes do Empréstimo"
             >
-                {viewingLoan && (
+                {viewingLoan && (() => {
+                    const isDeletingViewingLoan = deletingLoanIds.has(viewingLoan.id);
+                    return (
                     <div className="space-y-6 max-h-[80vh] overflow-y-auto pr-2 custom-scrollbar">
+                        {isDeletingViewingLoan && (
+                            <div
+                                role="status"
+                                aria-live="polite"
+                                className="flex items-start gap-2 p-3 rounded-xl bg-red-50 border border-red-100 text-red-700 text-xs font-bold"
+                            >
+                                <Loader2 className="animate-spin shrink-0 mt-0.5" size={16} />
+                                <span className="break-words">
+                                    Excluindo empréstimo de {viewingLoan.personName}… aguarde, não feche esta janela.
+                                </span>
+                            </div>
+                        )}
                         {/* Student Info */}
                         <div className="flex items-start sm:items-center gap-3 sm:gap-4 p-4 bg-gray-50 rounded-2xl border border-gray-100">
                             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-ifrn-green/10 text-ifrn-green rounded-full flex items-center justify-center shrink-0">
@@ -2359,21 +2496,33 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                             {canDeleteLoan(viewingLoan) && (
                                 <button
                                     onClick={() => handleDeleteLoan(viewingLoan)}
-                                    className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-2"
+                                    disabled={isDeletingViewingLoan}
+                                    className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-wait disabled:hover:bg-red-50"
                                 >
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                                    Excluir empréstimo
+                                    {isDeletingViewingLoan ? (
+                                        <>
+                                            <Loader2 className="animate-spin shrink-0" size={16} />
+                                            Excluindo empréstimo...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                                            Excluir empréstimo
+                                        </>
+                                    )}
                                 </button>
                             )}
                             <button
                                 onClick={() => setViewingLoan(null)}
-                                className="px-8 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition-all text-sm"
+                                disabled={isDeletingViewingLoan}
+                                className="px-8 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold transition-all text-sm disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-100"
                             >
                                 Fechar
                             </button>
                         </div>
                     </div>
-                )}
+                    );
+                })()}
             </Modal>
 
 

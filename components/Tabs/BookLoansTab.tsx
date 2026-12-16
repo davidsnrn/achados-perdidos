@@ -94,7 +94,9 @@ interface LoanRowProps {
     onReturn: () => void;
     onDelete?: () => void;
     onDeleteBook?: (book: BookLoan['books'][number]) => void;
-    isAdmin?: boolean;
+    canDelete?: boolean;
+    /** Permite excluir também livros já devolvidos (apenas Administrador). */
+    canDeleteReturned?: boolean;
     setores: Setor[];
     /** Quando definido, exibe checkboxes para selecionar o empréstimo/livros para devolução em lote. */
     selectable?: boolean;
@@ -110,7 +112,8 @@ const LoanRow: React.FC<LoanRowProps> = ({
     onReturn,
     onDelete,
     onDeleteBook,
-    isAdmin,
+    canDelete,
+    canDeleteReturned = false,
     setores,
     selectable = false,
     selectedBookIds,
@@ -225,7 +228,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
                     >
                         <FileText size={16} />
                     </button>
-                    {isAdmin && onDelete && (
+                    {canDelete && onDelete && (
                         <button
                             type="button"
                             onClick={onDelete}
@@ -282,7 +285,7 @@ const LoanRow: React.FC<LoanRowProps> = ({
                                         </div>
                                     </div>
                                     {isBookReturned && <CheckCircle size={14} className="text-emerald-500 shrink-0" />}
-                                    {isAdmin && onDeleteBook && (
+                                    {canDelete && onDeleteBook && (canDeleteReturned || book.status !== 'Devolvido') && (
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation();
@@ -310,11 +313,12 @@ interface StudentLoanGroupProps {
     onReturn: (loan: BookLoan) => void;
     onDelete?: (loan: BookLoan) => void;
     onDeleteBook?: (loan: BookLoan, book: BookLoan['books'][number]) => void;
-    isAdmin?: boolean;
+    canDelete?: boolean;
+    canDeleteReturned?: boolean;
     setores: Setor[];
 }
 
-const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail, onReturn, onDelete, onDeleteBook, isAdmin, setores }) => {
+const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail, onReturn, onDelete, onDeleteBook, canDelete, canDeleteReturned = false, setores }) => {
     const [expanded, setExpanded] = useState(false);
     const first = loans[0];
     const totalBooks = loans.reduce((acc, l) => acc + l.books.length, 0);
@@ -410,9 +414,10 @@ const StudentLoanGroup: React.FC<StudentLoanGroupProps> = ({ loans, onViewDetail
                                 loan={loan}
                                 onViewDetail={() => onViewDetail(loan)}
                                 onReturn={() => onReturn(loan)}
-                                onDelete={isAdmin && onDelete ? () => onDelete(loan) : undefined}
-                                onDeleteBook={isAdmin && onDeleteBook ? (book) => onDeleteBook(loan, book) : undefined}
-                                isAdmin={isAdmin}
+                                onDelete={canDelete && onDelete ? () => onDelete(loan) : undefined}
+                                onDeleteBook={canDelete && onDeleteBook ? (book) => onDeleteBook(loan, book) : undefined}
+                                canDelete={canDelete}
+                                canDeleteReturned={canDeleteReturned}
                                 setores={setores}
                             />
                         </div>
@@ -496,6 +501,12 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
 
 
     const isAdmin = user.level === UserLevel.ADMIN;
+    const canDeleteLoans = user.level === UserLevel.ADMIN || user.level === UserLevel.ADVANCED;
+    // Regra de exclusão: Administrador pode excluir qualquer registro.
+    // O Avançado só pode excluir enquanto o empréstimo/livro ainda não foi devolvido.
+    const canDeleteLoan = useCallback((loan: BookLoan) =>
+        isAdmin || (canDeleteLoans && loan.status !== BookLoanStatus.RETURNED && loan.books.every(b => b.status !== 'Devolvido')),
+        [isAdmin, canDeleteLoans]);
 
     const handleDeleteLoan = useCallback(async (loan: BookLoan) => {
         if (!window.confirm(`Excluir permanentemente o empréstimo de ${loan.personName}?\n\nEsta ação remove o registro do histórico e não pode ser desfeita.`)) return;
@@ -1401,9 +1412,10 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                                 setSelectedLoanForReturn(loan);
                                                 setShowPartialReturnModal(true);
                                             }}
-                                            onDelete={isAdmin ? () => handleDeleteLoan(loan) : undefined}
-                                            onDeleteBook={isAdmin ? (book) => handleDeleteBookFromLoan(loan, book) : undefined}
-                                            isAdmin={isAdmin}
+                                            onDelete={canDeleteLoan(loan) ? () => handleDeleteLoan(loan) : undefined}
+                                            onDeleteBook={canDeleteLoans ? (book) => handleDeleteBookFromLoan(loan, book) : undefined}
+                                            canDelete={canDeleteLoans}
+                                            canDeleteReturned={isAdmin}
                                             setores={setores}
                                         />
                                     );
@@ -1420,7 +1432,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             }}
                                             onDelete={isAdmin ? () => handleDeleteLoan(group[0]) : undefined}
                                             onDeleteBook={isAdmin ? (book) => handleDeleteBookFromLoan(group[0], book) : undefined}
-                                            isAdmin={isAdmin}
+                                            canDelete={isAdmin}
+                                            canDeleteReturned={isAdmin}
                                             setores={setores}
                                           />
                                         : <StudentLoanGroup
@@ -1433,7 +1446,8 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                                             }}
                                             onDelete={isAdmin ? handleDeleteLoan : undefined}
                                             onDeleteBook={isAdmin ? handleDeleteBookFromLoan : undefined}
-                                            isAdmin={isAdmin}
+                                            canDelete={isAdmin}
+                                            canDeleteReturned={isAdmin}
                                             setores={setores}
                                           />
                                 ))
@@ -2342,7 +2356,7 @@ export const BookLoansTab: React.FC<Props> = ({ loans, books, onUpdate, user, ca
                         </div>
 
                         <div className="pt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
-                            {isAdmin && (
+                            {canDeleteLoan(viewingLoan) && (
                                 <button
                                     onClick={() => handleDeleteLoan(viewingLoan)}
                                     className="px-5 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold transition-all text-sm flex items-center justify-center gap-2"

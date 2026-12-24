@@ -1152,7 +1152,7 @@ export const StorageService = {
 
       if (error) {
         console.error("Erro ao buscar itens:", error);
-        break;
+        throw error;
       }
 
       if (!data || data.length === 0) break;
@@ -1397,7 +1397,10 @@ export const StorageService = {
 
       const { data, error } = await query;
 
-      if (error) break;
+      if (error) {
+        console.error("Erro ao buscar armários:", error);
+        throw error;
+      }
 
       if (!data || data.length === 0) break;
       allData = [...allData, ...data];
@@ -3187,39 +3190,46 @@ export const StorageService = {
     const { data, error } = await query;
     if (error) throw error;
 
-    return (data || []).map((d: any) => ({
-      id: d.id,
-      campus_id: d.campus_id,
-      setor_id: d.setor_id,
-      date: d.date,
-      time: d.time,
-      student_matricula: d.student_matricula,
-      student_name: d.student_name,
-      period: d.period,
-      class_name: d.class_name,
-      notification_type_ids: d.notification_type_ids || [],
-      selected_subtypes: d.selected_subtypes || [],
-      justification: d.justification,
-      teacher_referral: d.teacher_referral,
-      teacher_name: d.teacher_name,
-      operator_id: d.operator_id,
-      operator_name: d.operator_name,
-      operator_matricula: d.operator_matricula,
-      updated_by: d.updated_by,
-      updated_by_name: d.updated_by_name,
-      updated_by_matricula: d.updated_by_matricula,
-      updated_at: d.updated_at,
-      out_of_hours: d.out_of_hours,
-      mobile_use: d.mobile_use,
-      no_uniform: d.no_uniform,
-      no_sneakers: d.no_sneakers,
-      deleted_at: d.deleted_at,
-      deleted_by: d.deleted_by,
-      deleted_by_name: d.deleted_by_name,
-      deleted_by_matricula: d.deleted_by_matricula,
-      deleted_justification: d.deleted_justification,
-      created_at: d.created_at
-    }));
+    return (data || []).map((d: any) => {
+      const typeIds: string[] = Array.isArray(d.notification_type_ids)
+        ? d.notification_type_ids.filter((id: unknown) => Boolean(id))
+        : [];
+      const legacyTypeId = d.notification_type_id ? String(d.notification_type_id) : null;
+
+      return {
+        id: d.id,
+        campus_id: d.campus_id,
+        setor_id: d.setor_id,
+        date: d.date,
+        time: d.time,
+        student_matricula: d.student_matricula,
+        student_name: d.student_name,
+        period: d.period,
+        class_name: d.class_name,
+        notification_type_ids: typeIds.length > 0 ? typeIds : (legacyTypeId ? [legacyTypeId] : []),
+        selected_subtypes: d.selected_subtypes || [],
+        justification: d.justification,
+        teacher_referral: d.teacher_referral,
+        teacher_name: d.teacher_name,
+        operator_id: d.operator_id,
+        operator_name: d.operator_name,
+        operator_matricula: d.operator_matricula,
+        updated_by: d.updated_by,
+        updated_by_name: d.updated_by_name,
+        updated_by_matricula: d.updated_by_matricula,
+        updated_at: d.updated_at,
+        out_of_hours: d.out_of_hours,
+        mobile_use: d.mobile_use,
+        no_uniform: d.no_uniform,
+        no_sneakers: d.no_sneakers,
+        deleted_at: d.deleted_at,
+        deleted_by: d.deleted_by,
+        deleted_by_name: d.deleted_by_name,
+        deleted_by_matricula: d.deleted_by_matricula,
+        deleted_justification: d.deleted_justification,
+        created_at: d.created_at
+      };
+    });
   },
 
   saveNotification: async (notification: Partial<StudentNotification>) => {

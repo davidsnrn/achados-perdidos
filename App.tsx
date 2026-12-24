@@ -22,6 +22,8 @@ import { NotificationsTab } from './components/Tabs/NotificationsTab';
 import { TeacherAttendanceTab } from './components/Tabs/TeacherAttendanceTab';
 import { RoomsTab } from './components/Tabs/RoomsTab';
 import { SelfServiceKiosk } from './components/SelfServiceKiosk';
+import { RelatoriosTab } from './components/Relatorios/RelatoriosTab';
+import { hasModuleAccess, hasReportsAccess } from './utils/permissions';
 
 import { LogOut, Package, ClipboardList, Users, ShieldCheck, KeyRound, Menu, X, Settings, Trash, AlertTriangle, ChevronDown, ChevronUp, UserX, FileX, FileText, Save, Building2, Eye, EyeOff, Loader2, Key, Search, Trash2, ShieldAlert, AlertCircle, CheckCircle2, History, Send, ArrowRight, LayoutGrid, Download, BookOpen, FileCheck, Mail, Lock, User as UserIcon, RefreshCcw, ChevronRight, Printer, BarChart3, Truck, Pencil } from 'lucide-react';
 import { Modal } from './components/ui/Modal';
@@ -39,7 +41,8 @@ interface ModuleInfo {
   textColor: string;
   hoverBorder: string;
   bgLight: string;
-  permission: keyof NonNullable<User['permissions']>;
+  permission?: keyof NonNullable<User['permissions']>;
+  customAccess?: (user: User | null) => boolean;
   onSelect: () => void;
 }
 
@@ -50,7 +53,7 @@ const App: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Initialize from sessionStorage
-  const [currentSystem, setCurrentSystem] = useState<'achados' | 'armarios' | 'livros' | 'nadaconsta' | 'materiais' | 'copias' | 'insumos' | 'notificacoes' | 'frequencia' | null>(() => {
+  const [currentSystem, setCurrentSystem] = useState<'achados' | 'armarios' | 'livros' | 'nadaconsta' | 'materiais' | 'copias' | 'insumos' | 'notificacoes' | 'frequencia' | 'relatorios' | null>(() => {
     return (sessionStorage.getItem('currentSystem') as any) || null;
   });
 
@@ -208,19 +211,7 @@ const App: React.FC = () => {
   }, [activeTab, user]);
 
   const hasAccess = (mod: keyof NonNullable<User['permissions']>) => {
-    if (!user) return false;
-    if (user.level === UserLevel.ADMIN) return true;
-    if (!user.setor_id) return false;
-
-    if (user.permissions && user.permissions[mod] !== undefined) {
-      return user.permissions[mod];
-    }
-
-    if (mod === 'nadaconsta') return true;
-    if (mod === 'copias' || mod === 'insumos' || mod === 'notificacoes' || mod === 'frequencia') return false;
-    if (user.level === UserLevel.STANDARD) return false;
-
-    return true;
+    return hasModuleAccess(user, mod);
   };
 
   // Refresh Data Individual Helpers
@@ -352,6 +343,13 @@ const App: React.FC = () => {
     if (!user || isBackdropSleep) return;
 
     const fetchId = ++lastFetchIdRef.current;
+
+    // Relatórios busca os próprios dados e controla o próprio carregamento.
+    // Não deve acionar o spinner global nem recarregar dados de outros módulos.
+    if (currentSystem === 'relatorios' || activeTab === 'relatorios') {
+      setLoading(false);
+      return;
+    }
 
     // Só mostrar loading se não tiver dados cached para esta tab
     const hasDataForTab = (
@@ -797,7 +795,7 @@ const App: React.FC = () => {
   // Handle module order
   useEffect(() => {
     if (user) {
-      const defaultOrder = ['frequencia', 'copias', 'insumos', 'notificacoes', 'achados', 'armarios', 'livros', 'nadaconsta', 'materiais', 'pessoas', 'usuarios'];
+      const defaultOrder = ['frequencia', 'copias', 'insumos', 'notificacoes', 'achados', 'armarios', 'livros', 'nadaconsta', 'materiais', 'pessoas', 'usuarios', 'relatorios'];
       const savedOrder = user.moduleOrder || [];
       // Filtrar apenas módulos que existem (evitar erros se o nome mudar)
       const validSavedOrder = savedOrder.filter(id => defaultOrder.includes(id));
@@ -1718,11 +1716,34 @@ const App: React.FC = () => {
                     setActiveTab('frequencia');
                     setShowModuleSelector(false);
                   }
+                },
+                relatorios: {
+                  id: 'relatorios',
+                  label: 'Relatórios e Consolidação',
+                  description: 'Consolide indicadores de Achados e Perdidos, Armários e Inspeções com filtros por período e exportação.',
+                  icon: <BarChart3 size={32} />,
+                  color: 'text-ifrn-darkGreen',
+                  iconBg: 'bg-gradient-to-br from-ifrn-green to-teal-600',
+                  textColor: 'text-ifrn-darkGreen',
+                  hoverBorder: 'hover:border-ifrn-green',
+                  bgLight: 'bg-green-50',
+                  customAccess: hasReportsAccess,
+                  onSelect: () => {
+                    setCurrentSystem('relatorios');
+                    history.pushState({ system: 'relatorios' }, '', window.location.href);
+                    sessionStorage.setItem('currentSystem', 'relatorios');
+                    setActiveTab('relatorios');
+                    setShowModuleSelector(false);
+                  }
                 }
               };
 
               const mod = modules[moduleId];
-              if (!mod || !hasAccess(mod.permission)) return null;
+              if (!mod) return null;
+              const canAccessModule = mod.customAccess
+                ? mod.customAccess(user)
+                : (mod.permission ? hasAccess(mod.permission) : true);
+              if (!canAccessModule) return null;
 
               return (
                 <button
@@ -2732,6 +2753,25 @@ const App: React.FC = () => {
                   <button onClick={() => handleMobileNav('salas')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium text-sm transition-colors ${activeTab === 'salas' ? 'bg-ifrn-green text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}><Building2 size={20} /> Controle de Salas</button>
                 </>
               )}
+              {currentSystem === 'relatorios' && (
+                <button onClick={() => handleMobileNav('relatorios')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium text-sm transition-colors ${activeTab === 'relatorios' ? 'bg-ifrn-green text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'}`}><BarChart3 size={20} /> Relatórios e Consolidação</button>
+              )}
+              {hasReportsAccess(user) && currentSystem !== 'relatorios' && (
+                <div className="pt-3 mt-2 border-t border-gray-100">
+                  <button
+                    onClick={() => {
+                      setCurrentSystem('relatorios');
+                      sessionStorage.setItem('currentSystem', 'relatorios');
+                      setActiveTab('relatorios');
+                      setShowModuleSelector(false);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-lg font-medium text-sm text-gray-600 hover:bg-green-50 hover:text-ifrn-green transition-colors"
+                  >
+                    <BarChart3 size={20} /> Relatórios e Consolidação
+                  </button>
+                </div>
+              )}
 
               {canConfigure && (
                 <div className="pt-4 mt-2 border-t border-gray-100">
@@ -2812,6 +2852,30 @@ const App: React.FC = () => {
               <div className="text-xs text-gray-500">{user.level} • {user.matricula}</div>
             </div>
 
+            {hasReportsAccess(user) && (
+              <button
+                onClick={() => {
+                  if (currentSystem !== 'relatorios') {
+                    setCurrentSystem('relatorios');
+                    history.pushState({ system: 'relatorios' }, '', window.location.href);
+                    sessionStorage.setItem('currentSystem', 'relatorios');
+                    setActiveTab('relatorios');
+                    setShowModuleSelector(false);
+                  } else {
+                    setActiveTab('relatorios');
+                  }
+                }}
+                className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all text-xs font-bold border ${
+                  currentSystem === 'relatorios'
+                    ? 'bg-green-50 text-ifrn-darkGreen border-green-200'
+                    : 'bg-gray-50 text-gray-600 hover:text-ifrn-green hover:bg-green-50 border-gray-100'
+                }`}
+                title="Relatórios e Consolidação"
+              >
+                <BarChart3 size={16} /> <span className="hidden lg:inline">Relatórios</span>
+              </button>
+            )}
+
             <button
               onClick={() => { setShowModuleSelector(true); setCurrentSystem(null); sessionStorage.removeItem('currentSystem'); }}
               className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-gray-50 text-gray-600 hover:text-ifrn-green hover:bg-green-50 rounded-lg transition-all text-xs font-bold border border-gray-100"
@@ -2871,11 +2935,14 @@ const App: React.FC = () => {
               <button onClick={() => setActiveTab('salas')} className={`flex items-center gap-2 px-4 py-2.5 rounded-t-lg font-medium text-sm transition-all ${activeTab === 'salas' ? 'bg-white border-x border-t border-gray-200 text-ifrn-darkGreen -mb-px' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'}`}><Building2 size={18} /> Controle de Salas</button>
             </>
           )}
+          {currentSystem === 'relatorios' && (
+            <button onClick={() => setActiveTab('relatorios')} className={`flex items-center gap-2 px-4 py-2.5 rounded-t-lg font-medium text-sm transition-all ${activeTab === 'relatorios' ? 'bg-white border-x border-t border-gray-200 text-ifrn-darkGreen -mb-px' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'}`}><BarChart3 size={18} /> Relatórios e Consolidação</button>
+          )}
 
         </div>
         <div className="min-h-[400px]">
           <ErrorBoundary>
-            {loading && activeTab !== 'none' ? (
+            {loading && activeTab !== 'none' && activeTab !== 'relatorios' ? (
               <div className="flex justify-center items-center h-64"><Loader2 className="animate-spin text-ifrn-green" size={48} /></div>
             ) : (<>
                 {activeTab === 'achados' && (
@@ -3020,6 +3087,15 @@ const App: React.FC = () => {
                   />
                 )}
                 {activeTab === 'usuarios' && <UsersTab users={users} currentUser={user} onUpdate={refreshData} campuses={campuses} setores={setores} allSetores={allSetores} adminGlobalCampusId={adminGlobalCampusId} adminGlobalSetorId={adminGlobalSetorId} />}
+                {activeTab === 'relatorios' && (
+                  <RelatoriosTab
+                    user={user}
+                    campuses={campuses}
+                    setores={setores}
+                    adminGlobalCampusId={adminGlobalCampusId}
+                    adminGlobalSetorId={adminGlobalSetorId}
+                  />
+                )}
               </>)}
           </ErrorBoundary>
         </div>
